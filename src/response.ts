@@ -15,6 +15,8 @@ import type {
     OrderStatus,
     PaymentStatus,
     Period,
+    POSPaymentType,
+    POSSaleStatus,
     RefundType,
     SecurityType,
     SubscriptionStatus,
@@ -522,15 +524,16 @@ export class GiveBack extends Payment {
 /**
  * A word the gateway sent about something of the merchant's: an order
  * paid, a link paid, a subscription's state changed, a payment finished,
- * money given back. It goes to the addresses the team set for the event
- * under Webhook in the panel, as plain JSON signed the way every answer is.
+ * money given back, a POS sale completed, failed or cancelled. It goes to
+ * the addresses the team set for the event under Webhook in the panel, as
+ * plain JSON signed the way every answer is.
  *
  * It is a notification, never the answer. It names the thing by token —
  * and the payment beside it when money moved, and the payer's payment at
  * the link for a link — and nothing else; ask the gateway what became of it
  * (`retrieveOrders`, `retrievePaymentLinks`, `retrieveLinkPayments`,
- * `retrieveSubscriptions`, `retrievePayments`, by its token) and act on
- * that. A word may arrive more than once; the id tells the copies apart.
+ * `retrieveSubscriptions`, `retrievePayments`, `retrievePOSSales`, by its
+ * token) and act on that. A word may arrive more than once; the id tells the copies apart.
  */
 export class Webhook {
     /** The word's own token, the same on every delivery of it. */
@@ -547,6 +550,8 @@ export class Webhook {
     declare readonly subscriptionToken: string | null;
     /** The payment: for the `transaction.*` events, and beside the thing wherever money moved at it. */
     declare readonly transactionToken: string | null;
+    /** The POS sale, for the `pos_sale.*` events. */
+    declare readonly posSaleToken: string | null;
 
     constructor(fields: Fields<Webhook>) {
         Object.assign(this, fields);
@@ -562,6 +567,7 @@ export class Webhook {
             linkPaymentToken: said(optionalObject(body.link_payment)?.token),
             subscriptionToken: said(optionalObject(body.subscription)?.token),
             transactionToken: said(optionalObject(body.transaction)?.token),
+            posSaleToken: said(optionalObject(body.pos_sale)?.token),
         });
     }
 }
@@ -1931,6 +1937,226 @@ export class BankTransactionList {
             createdTo: said(body.created_to),
             pagination: Pagination.fromBody(object(body.pagination)),
             bankTransactions: list(body.bank_transactions).map((entry) => BankTransaction.fromBody(object(entry))),
+        });
+    }
+}
+
+/**
+ * The Shopify order a sale rung up in Shopify POS belongs to.
+ */
+export class ShopifyOrder {
+    /** The order's id in Shopify. */
+    declare readonly id: string;
+    /** The order's name as Shopify shows it, e.g. #1001. */
+    declare readonly name: string;
+
+    constructor(fields: Fields<ShopifyOrder>) {
+        Object.assign(this, fields);
+    }
+
+    static fromBody(order: Body): ShopifyOrder {
+        return new ShopifyOrder({
+            id: string(order.id),
+            name: string(order.name),
+        });
+    }
+}
+
+/**
+ * The POS device a sale was sent to.
+ */
+export class POSSaleDevice {
+    /** The device's token in the gateway, which `createPOSSale()` names it by. */
+    declare readonly token: string;
+    declare readonly name: string;
+
+    constructor(fields: Fields<POSSaleDevice>) {
+        Object.assign(this, fields);
+    }
+
+    static fromBody(device: Body): POSSaleDevice {
+        return new POSSaleDevice({
+            token: string(device.token),
+            name: string(device.name),
+        });
+    }
+}
+
+/**
+ * One part of what a POS sale was paid with: the whole of a sale paid one
+ * way, or one part of a split sale.
+ */
+export class POSSalePayment {
+    /** `cash` or `card`. */
+    declare readonly type: Known<POSPaymentType>;
+    /** What this part pays, with the kurus behind a point. */
+    declare readonly amount: string;
+    /** The bank's approval code for a card part, once it is taken. */
+    declare readonly authorizationCode: string | null;
+    /** When the part was taken; null until it is. */
+    declare readonly paidAt: string | null;
+    /** When a part taken was given back; null unless it was. */
+    declare readonly cancelledAt: string | null;
+
+    constructor(fields: Fields<POSSalePayment>) {
+        Object.assign(this, fields);
+    }
+
+    static fromBody(payment: Body): POSSalePayment {
+        return new POSSalePayment({
+            type: string(payment.type),
+            amount: string(payment.amount),
+            authorizationCode: said(payment.authorization_code),
+            paidAt: said(payment.paid_at),
+            cancelledAt: said(payment.cancelled_at),
+        });
+    }
+}
+
+/**
+ * One line of a POS sale, as the device was given it.
+ */
+export class POSSaleItem {
+    /** The name as the receipt prints it, cut to 40 characters. */
+    declare readonly name: string;
+    declare readonly quantity: number;
+    /** The price of one, tax included, with the kurus behind a point. */
+    declare readonly unitAmount: string;
+    /** The VAT inside the price, as a whole percentage: 0, 1, 10 or 20. */
+    declare readonly taxRate: number;
+    /** What was taken off the line as a whole; null when nothing was. */
+    declare readonly discountAmount: string | null;
+
+    constructor(fields: Fields<POSSaleItem>) {
+        Object.assign(this, fields);
+    }
+
+    static fromBody(item: Body): POSSaleItem {
+        return new POSSaleItem({
+            name: string(item.name),
+            quantity: integer(item.quantity),
+            unitAmount: string(item.unit_amount),
+            taxRate: integer(item.tax_rate),
+            discountAmount: said(item.discount_amount),
+        });
+    }
+}
+
+/**
+ * A sale on one of the team's POS devices as it stands: one the merchant
+ * sent through the gateway, named by its reference, or one rung up in
+ * Shopify POS, which carries its Shopify order instead.
+ */
+export class POSSale {
+    /** The sale's token in the gateway; name it to ask after it or cancel it. */
+    declare readonly token: string;
+    /** The merchant's own reference for it; null for a Shopify POS sale. */
+    declare readonly reference: string | null;
+    /** The Shopify order, for a Shopify POS sale; null otherwise. */
+    declare readonly shopifyOrder: ShopifyOrder | null;
+    declare readonly status: Known<POSSaleStatus>;
+    /** What the lines come to, their discounts taken off, with the kurus behind a point. */
+    declare readonly amount: string;
+    declare readonly currency: Known<Currency>;
+    /** `cash`, `card` or `split`. */
+    declare readonly paymentType: Known<POSPaymentType>;
+    /** What it was paid with, part by part. */
+    declare readonly payments: POSSalePayment[];
+    declare readonly items: POSSaleItem[];
+    /** The device it was sent to. */
+    declare readonly posDevice: POSSaleDevice;
+    /** The number of the receipt the device printed; null until it prints one. */
+    declare readonly receiptNo: string | null;
+    /** The bank's approval code, for a sale paid by card. */
+    declare readonly authorizationCode: string | null;
+    /** What the device called the trouble, e.g. ERR_NO_PAPER, for a sale that stopped. */
+    declare readonly errorCode: string | null;
+    /** Why it stopped, written for a person. */
+    declare readonly errorMessage: string | null;
+    /** Whether it was made in the test environment. */
+    declare readonly isTest: boolean;
+    /** When it was completed; null until it is. */
+    declare readonly completedAt: string | null;
+    declare readonly createdAt: string | null;
+
+    constructor(fields: Fields<POSSale>) {
+        Object.assign(this, fields);
+    }
+
+    static fromBody(posSale: Body): POSSale {
+        const shopifyOrder = optionalObject(posSale.shopify_order);
+
+        return new POSSale({
+            token: string(posSale.token),
+            reference: said(posSale.reference),
+            shopifyOrder: shopifyOrder === null ? null : ShopifyOrder.fromBody(shopifyOrder),
+            status: string(posSale.status),
+            amount: string(posSale.amount),
+            currency: string(posSale.currency),
+            paymentType: string(posSale.payment_type),
+            payments: list(posSale.payments).map((entry) => POSSalePayment.fromBody(object(entry))),
+            items: list(posSale.items).map((entry) => POSSaleItem.fromBody(object(entry))),
+            posDevice: POSSaleDevice.fromBody(object(posSale.pos_device)),
+            receiptNo: optionalString(posSale.receipt_no),
+            authorizationCode: said(posSale.authorization_code),
+            errorCode: said(posSale.error_code),
+            errorMessage: said(posSale.error_message),
+            isTest: boolean(posSale.is_test),
+            completedAt: said(posSale.completed_at),
+            createdAt: said(posSale.created_at),
+        });
+    }
+}
+
+/**
+ * The answer about one POS sale: sent or cancelled. A device that turned
+ * a cancel down is not raised: `result.successful` is false,
+ * `result.message` says why and the sale is as it was.
+ */
+export class POSSaleDetails {
+    declare readonly result: Result;
+    /** The sale as it now stands. */
+    declare readonly posSale: POSSale;
+
+    constructor(fields: Fields<POSSaleDetails>) {
+        Object.assign(this, fields);
+    }
+
+    static fromBody(body: Body): POSSaleDetails {
+        return new POSSaleDetails({
+            result: Result.fromBody(body),
+            posSale: POSSale.fromBody(object(body.pos_sale)),
+        });
+    }
+}
+
+/**
+ * POS sales asked after, a page at a time, oldest first, the ones rung up
+ * in Shopify POS included; an empty page when nothing matched. The days
+ * are the ones the gateway used, when the sales were asked for by the
+ * days they were made on: the ones asked for, or the last seven when none
+ * were.
+ */
+export class POSSaleList {
+    declare readonly result: Result;
+    /** The first day listed, `YYYY-MM-DD` in the team's own time; null when they were asked for by token or reference. */
+    declare readonly createdFrom: string | null;
+    /** The last day listed, the same way. */
+    declare readonly createdTo: string | null;
+    declare readonly pagination: Pagination;
+    declare readonly posSales: POSSale[];
+
+    constructor(fields: Fields<POSSaleList>) {
+        Object.assign(this, fields);
+    }
+
+    static fromBody(body: Body): POSSaleList {
+        return new POSSaleList({
+            result: Result.fromBody(body),
+            createdFrom: said(body.created_from),
+            createdTo: said(body.created_to),
+            pagination: Pagination.fromBody(object(body.pagination)),
+            posSales: list(body.pos_sales).map((entry) => POSSale.fromBody(object(entry))),
         });
     }
 }

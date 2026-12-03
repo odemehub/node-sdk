@@ -64,9 +64,9 @@ export type TransactionStatus =
 
 /**
  * What a webhook says happened. The first part is what it is about —
- * `order`, `payment_link`, `subscription`, `transaction` — and the webhook
- * carries that thing's token; a `payment_link.*` webhook carries the token
- * of the payment at the link beside it.
+ * `order`, `payment_link`, `subscription`, `transaction`, `pos_sale` — and
+ * the webhook carries that thing's token; a `payment_link.*` webhook
+ * carries the token of the payment at the link beside it.
  */
 export type WebhookEvent =
     | 'order.paid'
@@ -86,7 +86,10 @@ export type WebhookEvent =
     | 'transaction.failed'
     | 'transaction.expired'
     | 'transaction.payment_refunded'
-    | 'transaction.payment_cancelled';
+    | 'transaction.payment_cancelled'
+    | 'pos_sale.completed'
+    | 'pos_sale.failed'
+    | 'pos_sale.cancelled';
 
 /** What became of a payment's money. */
 export type PaymentStatus = 'unpaid' | 'paid' | 'cancelled' | 'refunded' | 'partially_refunded';
@@ -111,3 +114,19 @@ export type CardScheme =
 
 /** Whether a card's money is lent, drawn from an account or loaded beforehand. */
 export type CardType = 'credit' | 'debit' | 'prepaid';
+
+/**
+ * Where a sale sent to a POS device stands: queued (`pending`), at the
+ * device (`processing`), its receipt printed while the Shopify order is
+ * not yet marked paid (`printed`, Shopify POS only), done (`completed`),
+ * the money taken but no receipt printed (`unprinted`; send the same
+ * reference again to print it), nothing taken or stopped partway
+ * (`failed`; send it again or cancel it), or given up on (`cancelled`).
+ */
+export type POSSaleStatus = 'pending' | 'processing' | 'printed' | 'completed' | 'unprinted' | 'failed' | 'cancelled';
+
+/**
+ * How the customer pays a POS sale: in cash, by card, or split into parts
+ * (`split`), each part in cash or by card.
+ */
+export type POSPaymentType = 'cash' | 'card' | 'split';

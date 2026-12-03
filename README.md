@@ -1,6 +1,6 @@
 # ödemehub Node.js SDK
 
-ödemehub ödeme geçidini kendi uygulamanızdan kullanmak için hazırlanmış Node.js istemcisi. Kart çekmek, 3D ödeme başlatmak, sipariş, abonelik ve ödeme linki açmak, kart saklamak, iade ve iptal yapmak, taksit sormak, banka hareketlerini okumak, iş ortağı olarak müşterilerinize çalışma alanı açıp yönetmek: hepsi burada.
+ödemehub ödeme geçidini kendi uygulamanızdan kullanmak için hazırlanmış Node.js istemcisi. Kart çekmek, 3D ödeme başlatmak, sipariş, abonelik ve ödeme linki açmak, kart saklamak, iade ve iptal yapmak, taksit sormak, banka hareketlerini okumak, POS cihazına satış göndermek, iş ortağı olarak müşterilerinize çalışma alanı açıp yönetmek: hepsi burada.
 
 İstemci her isteği gizli anahtarınızla imzalar, gelen her yanıtın imzasını doğrular. Siz imza, başlık ya da JSON ayrıntılarıyla uğraşmazsınız. Her uç nokta için bir metot vardır ve adı uç noktanın adıdır: `create-order` için `createOrder()`, `retrieve-saved-cards` için `retrieveSavedCards()`. TypeScript tipleri pakettedir; çalışma zamanı bağımlılığı yoktur.
 
@@ -402,6 +402,60 @@ Hareketler bankadan değil, geçidin sakladığı kayıttan okunur. Geçit her h
 
 Banka hesabı (`Response.BankAccount`): `token`, `provider`, `name`, `iban`, `syncedAt`, `lastError`, `createdAt`. Hareket (`Response.BankTransaction`): `token`, `bankAccountToken`, `bookedAt`, `valueDate` (`YYYY-MM-DD` ya da `null`), `amount`, `currency`, `balanceAfter`, `description`, `senderDescription`, `counterpartyIban`, `counterpartyTaxNumber`.
 
+## POS satışları
+
+Satışı çalışma alanınızın POS cihazına gönderirsiniz; cihaz ödemeyi alır ve fişi keser. Uçlar **Fiziksel POS** modülünü ister; modül kapalıysa `ForbiddenError` döner. POS cihazları yalnız panelde (**POS Cihazları**) eklenir; cihaz için uç yoktur.
+
+```ts
+const sent = await client.createPOSSale({
+    reference: 'SAT-1001',                    // en çok 64 karakter: harf, rakam, . _ -
+    paymentType: 'card',                      // cash, card ya da split
+    items: [                                  // 1–100 kalem
+        { name: 'Çay', quantity: 2, unitAmount: '50.00', taxRate: 20, discountAmount: '10.00' },
+        { name: 'Simit', quantity: 1, unitAmount: '15.00', taxRate: 1 },
+    ],
+    posDeviceToken: deviceToken,              // verilmezse varsayılan cihaz
+});
+sent.posSale.token;                           // saklayın
+sent.posSale.status;                          // çoğunlukla 'pending'
+
+// Parçalı ödeme: en çok bir nakit, 1–5 kart; parçaların toplamı satışın toplamı
+await client.createPOSSale({
+    reference: 'SAT-1002',
+    paymentType: 'split',
+    payments: [
+        { type: 'cash', amount: '250.00' },
+        { type: 'card', amount: '750.00' },
+    ],
+    items: [{ name: 'Ceket', quantity: 1, unitAmount: '1000.00', taxRate: 20 }],
+});
+
+const [posSale] = (await client.retrievePOSSales({ token: sent.posSale.token })).posSales;
+posSale.status;                               // pending, processing, printed, completed, unprinted, failed, cancelled
+posSale.receiptNo;                            // fiş numarası; basılana kadar null
+posSale.errorCode;                            // ör. ERR_NO_PAPER
+posSale.payments;                             // [{ type, amount, authorizationCode, paidAt, cancelledAt }]
+
+await client.retrievePOSSales({ reference: 'SAT-1001' });
+await client.retrievePOSSales({ createdFrom: '2026-12-01', createdTo: '2026-12-03', page: 1, perPage: 100 });
+
+const cancelled = await client.cancelPOSSale({ token: sent.posSale.token });
+cancelled.result.successful;                  // cihaz reddettiyse false, nedeni result.message
+cancelled.posSale.status;                     // parçalı satışta 'failed' kaldıkça yeniden çağırın; bitince 'cancelled'
+```
+
+`amount` gönderilmez: satışın tutarı kalemlerin toplamıdır (`quantity × unitAmount − discountAmount`). `unitAmount` KDV dahildir; `taxRate` zorunludur ve 0, 1, 10 ya da 20 olur; `discountAmount` kalemin tamamından düşülen indirimdir ve kalem tutarından az olmalıdır. Ad 255 karaktere kadar gönderilir, fişe ilk 40 karakteri basılır. Yalnız Türk lirası (`currency: 'TRY'`) kabul edilir. `payments` yalnız `split`'te gönderilir, diğerlerinde dikkate alınmaz. Gönderilmeyen isteğe bağlı alan gövdeye yazılmaz.
+
+Yanıt hemen döner; satış kuyruğa alınır ve cihaz kartı bir dakikaya kadar bekler. Sonucu `retrievePOSSales()` ya da `pos_sale.*` webhook'ları söyler. Durumlar: `pending` kuyrukta, `processing` cihazda, `printed` fiş basıldı ama Shopify siparişi henüz ödendi işaretlenmedi (yalnız Shopify POS), `completed` tamam, `unprinted` para alındı ama fiş basılmadı (aynı referansı yeniden gönderince basılır), `failed` hiçbir şey alınmadı ya da yarıda kaldı (yeniden gönderin ya da iptal edin), `cancelled` iptal.
+
+**Aynı referans iki kez çekmez.** Aynı `reference` yeniden gönderilirse: satış sürüyor ya da tamamlandıysa aynı satış olduğu gibi döner; cihazda yarıda kaldıysa (kâğıt bitti, parçalı satışın sıradaki kartı, `printed` ya da `unprinted`) aynı cihazda kaldığı yerden sürer ve gövde öncekiyle aynı olmalıdır (değilse `ValidationError`); geride hiçbir şey bırakmadan başarısız olduysa ya da iptal edildiyse aynı kayıt üzerinde yeni gövde ve cihazla baştan başlar. Cihazda yarım belge bırakan satışta `ValidationError` döner; önce `cancelPOSSale()` çağırın. Çalışma alanında cihaz yoksa, cihaz başka bir satışı bekliyorsa (`pos_sale.pos_device_token`) ya da parçalar toplamı tutmuyorsa da `ValidationError` döner.
+
+`cancelPOSSale()` yalnız API'den gönderilmiş ve `failed` durumundaki satışı iptal eder; Shopify POS satışı Shopify POS'tan iptal edilir. Başka bir çalışma alanının satışı `NotFoundError` verir. Cihaz adımı reddederse hata fırlatılmaz: `result.successful` false, `result.message` nedenini söyler ve satış değişmez.
+
+`retrievePOSSales()` diğer `retrieve-*` uçları gibi `token`, `reference` ya da `createdFrom` / `createdTo` ile sorulur, sayfalıdır ve eskiden yeniye döner (bkz. [Sorgulama](#sorgulama)). Shopify POS'ta cihazlarınızda kesilen satışlar da listelenir; onlarda `reference` `null`, `shopifyOrder` doludur.
+
+POS satışı (`Response.POSSale`): `token`, `reference`, `shopifyOrder` (`id`, `name` ya da `null`), `status`, `amount`, `currency`, `paymentType`, `payments` (`Response.POSSalePayment`: `type`, `amount`, `authorizationCode`, `paidAt`, `cancelledAt`), `items` (`Response.POSSaleItem`: `name`, `quantity`, `unitAmount`, `taxRate`, `discountAmount`), `posDevice` (`Response.POSSaleDevice`: `token`, `name`), `receiptNo`, `authorizationCode`, `errorCode`, `errorMessage`, `isTest`, `completedAt`, `createdAt`. `createPOSSale()` ve `cancelPOSSale()` `Response.POSSaleDetails` (`result`, `posSale`), `retrievePOSSales()` `Response.POSSaleList` (`result`, `createdFrom`, `createdTo`, `pagination`, `posSales`) döner.
+
 ## İade ve iptal
 
 ```ts
@@ -486,7 +540,7 @@ await client.retrieveLinkPayments({ reference: 'LINKPAY1' });   // link ödemesi
 await client.retrieveSavedCards({ customerReference: 'musteri-88' });
 ```
 
-**Sayfa sayfa sorgu.** Bütün sorgular sayfalıdır ve yanıtta her zaman `pagination` (`page`, `perPage`, `total`, `lastPage`) gelir. Altı sorgu metodu (`retrievePayments`, `retrieveOrders`, `retrieveSubscriptions`, `retrievePaymentLinks`, `retrieveLinkPayments`, `retrieveSavedCards`) filtrelerin yanında isteğe bağlı `page` (1'den başlar) ve `perPage` (1–250) alır. `page` verilip `perPage` verilmezse sayfa 50 kayıttır; ikisi de verilmezse ilk sayfa 250 kayıtla gelir. Yoğun bir çalışma alanında 7 günde binlerce kayıt olabilir: `pagination.total` 250'yi aşıyorsa listenin yalnız başını almışsınızdır, sayfa sayfa dolaşın. Sıralama değişmez.
+**Sayfa sayfa sorgu.** Bütün sorgular sayfalıdır ve yanıtta her zaman `pagination` (`page`, `perPage`, `total`, `lastPage`) gelir. Yedi sorgu metodu (`retrievePayments`, `retrieveOrders`, `retrieveSubscriptions`, `retrievePaymentLinks`, `retrieveLinkPayments`, `retrieveSavedCards`, `retrievePOSSales`) filtrelerin yanında isteğe bağlı `page` (1'den başlar) ve `perPage` (1–250) alır. `page` verilip `perPage` verilmezse sayfa 50 kayıttır; ikisi de verilmezse ilk sayfa 250 kayıtla gelir. Yoğun bir çalışma alanında 7 günde binlerce kayıt olabilir: `pagination.total` 250'yi aşıyorsa listenin yalnız başını almışsınızdır, sayfa sayfa dolaşın. Sıralama değişmez.
 
 ```ts
 let page = 1;
@@ -507,7 +561,7 @@ Referans tekil olmadığından `reference` ile sorgu birden çok kayıt dönebil
 
 ## Webhook
 
-Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde ve bir ödeme iade ya da iptal edildiğinde geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
+Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde, bir ödeme iade ya da iptal edildiğinde ve POS satışı tamamlandığında, başarısız olduğunda ya da iptal edildiğinde geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
 
 | Kaynak | Olaylar |
 | --- | --- |
@@ -515,8 +569,9 @@ Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştir
 | Ödeme linki | `payment_link.paid`, `payment_link.payment_refunded`, `payment_link.payment_cancelled` |
 | Abonelik | `subscription.active`, `subscription.past_due`, `subscription.cancelled`, `subscription.ended`, `subscription.completed`, `subscription.payment_refunded`, `subscription.payment_cancelled` |
 | API ödemesi | `transaction.successful`, `transaction.failed`, `transaction.expired`, `transaction.payment_refunded`, `transaction.payment_cancelled` |
+| POS satışı | `pos_sale.completed`, `pos_sale.failed`, `pos_sale.cancelled` |
 
-Sipariş, link ya da abonelikte alınan ödeme için `transaction.*` gelmez; o kaynağın kendi olayı gelir.
+Sipariş, link ya da abonelikte alınan ödeme için `transaction.*` gelmez; o kaynağın kendi olayı gelir. `pos_sale.*` olayları **Fiziksel POS** modülüyle gelir; hem API'den gönderilen hem Shopify POS satışları için gönderilir. Yeniden gönderilip yine başarısız olan satış `pos_sale.failed`'ı yeniden gönderir; `pending`, `processing`, `printed` ve `unprinted` için bildirim gelmez. Gövdede `transaction` yoktur, yalnız satışın token'ı (`posSaleToken`) gelir.
 
 **Webhook nihai sonuç değildir.** Gövde yalnızca kaynağın token'ını (para hareketi varsa yanında ödemenin token'ını, `payment_link.*` olaylarında link ödemesinin token'ını) taşır; `discount` gibi ayrıntılar gövdede yoktur. Kararı, token ile geçide sorduğunuz yanıta göre verin ve yanıtı kendi kaydınızla (referans, tutar, durum) karşılaştırın. Gövdeyi **ham** okuyun; `express.json()` gibi gövdeyi ayrıştırıp yeniden yazan bir ara katman imzayı bozar.
 
@@ -553,6 +608,9 @@ app.post('/odemehub/webhook', express.raw({ type: 'application/json' }), async (
         const [subscription] = (await client.retrieveSubscriptions({ token: webhook.subscriptionToken })).subscriptions;
     } else if (webhook.transactionToken !== null) {   // transaction.*
         const [transaction] = (await client.retrievePayments({ token: webhook.transactionToken })).payments;
+    } else if (webhook.posSaleToken !== null) {       // pos_sale.*
+        const [posSale] = (await client.retrievePOSSales({ token: webhook.posSaleToken })).posSales;
+        posSale.status;                      // 'completed', 'failed', 'cancelled'
     }
 
     res.sendStatus(204);
@@ -604,7 +662,7 @@ const { url } = await client.createLogo({ content: await readFile('logo.png') })
 await client.updateCheckoutDesign({ logo: url, accentColor: '#0f766e', submitType: 'pay' });
 ```
 
-Çalışma alanları `retrieveTeams({ slugs, page, perPage })` ile sorgulanır (yanıtta `pagination`), `updateTeamModules({ slug, modules })` çalışma alanını tam olarak gönderilen modüllerle bırakır (boş liste hepsini kapatır), `deleteTeam({ slug })` içindekilerle birlikte kalıcı olarak siler; anahtarları anında geçersiz olur. Modüller: `api`, `orders`, `subscription`, `payment_links`, `saved_cards`, `bank_transactions`; `custom_domain` ve `shopify_pos` yanıtta görünebilir ama gönderilirse `ValidationError` döner. Sandbox'ta her modül açıktır: `createTeam()` `modules`'u yok sayar, `updateTeamModules()` `ForbiddenError` döner. Sizin açmadığınız bir çalışma alanının slug'ı `NotFoundError` verir. Çalışma alanı sınırınız doluysa `createTeam()` `team` alanında `ValidationError` döner.
+Çalışma alanları `retrieveTeams({ slugs, page, perPage })` ile sorgulanır (yanıtta `pagination`), `updateTeamModules({ slug, modules })` çalışma alanını tam olarak gönderilen modüllerle bırakır (boş liste hepsini kapatır), `deleteTeam({ slug })` içindekilerle birlikte kalıcı olarak siler; anahtarları anında geçersiz olur. Modüller: `api`, `orders`, `subscription`, `payment_links`, `saved_cards`, `bank_transactions`, `pos`; `custom_domain` ve `shopify_pos` yanıtta görünebilir ama gönderilirse `ValidationError` döner. Sandbox'ta her modül açıktır: `createTeam()` `modules`'u yok sayar, `updateTeamModules()` `ForbiddenError` döner. Sizin açmadığınız bir çalışma alanının slug'ı `NotFoundError` verir. Çalışma alanı sınırınız doluysa `createTeam()` `team` alanında `ValidationError` döner.
 
 Aşağıdaki uçlar **yalnız iş ortağının açtığı çalışma alanlarında** çalışır; başka bir çalışma alanı `ForbiddenError` alır:
 
@@ -618,7 +676,7 @@ Aşağıdaki uçlar **yalnız iş ortağının açtığı çalışma alanlarınd
 
 ## Sabit değerler
 
-Sabit değer kümeleri string-literal union tipleridir ve paketten dışa açılır: `Currency`, `Period`, `OrderStatus`, `SubscriptionStatus`, `LinkPaymentStatus`, `AmountType`, `CurrencyType`, `TaxMode`, `TransactionStatus`, `PaymentStatus`, `SecurityType`, `RefundType`, `CardScheme`, `CardType`, `WebhookEvent`.
+Sabit değer kümeleri string-literal union tipleridir ve paketten dışa açılır: `Currency`, `Period`, `OrderStatus`, `SubscriptionStatus`, `LinkPaymentStatus`, `AmountType`, `CurrencyType`, `TaxMode`, `TransactionStatus`, `PaymentStatus`, `SecurityType`, `RefundType`, `CardScheme`, `CardType`, `POSSaleStatus`, `POSPaymentType`, `WebhookEvent`.
 
 ```ts
 import type { SubscriptionStatus } from '@odemehub/node-sdk';
@@ -663,7 +721,16 @@ Reddedilen ödeme, iade ya da kart saklama hata değildir; `result.successful` f
 
 ## İstek sınırları
 
-Sınırlar çalışma alanı başına ve dakikalıktır: bütün uçlar için toplam 300 istek; para hareket ettiren uçlar (`secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`) için ayrıca 60 istek. Banka hareketleri uçları yalnızca genel sınıra girer. Sınır aşılırsa `RateLimitError` fırlatılır; `retryAfter` saniye bekleyip yeniden deneyin.
+Sınırlar çalışma alanı başına ve dakikalıktır: bütün uçlar için toplam 300 istek; para hareket ettiren uçlar (`secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `cancel-pos-sale`) için ayrıca 60 istek. Banka hareketleri uçları yalnızca genel sınıra girer. Sınır aşılırsa `RateLimitError` fırlatılır; `retryAfter` saniye bekleyip yeniden deneyin.
+
+## 1.0.9'daki değişiklikler
+
+Eklenenler:
+
+- **Fiziksel POS satış uçları:** `Client`'ta yeni `createPOSSale()`, `retrievePOSSales()` ve `cancelPOSSale()` metotları (**Fiziksel POS** modülü gerekir). Yeni `Request.CreatePOSSale` (`POSSaleItem`, `POSSalePayment`), `Request.RetrievePOSSales`, `Request.CancelPOSSale` istekleri ve `Response.POSSaleDetails`, `Response.POSSaleList` (`POSSale`, `POSSalePayment`, `POSSaleItem`, `POSSaleDevice`, `ShopifyOrder`) modelleri; yeni sabit değerler `POSSaleStatus` ve `POSPaymentType`.
+- **POS satış webhook olayları:** `WebhookEvent`'e `pos_sale.completed`, `pos_sale.failed` ve `pos_sale.cancelled`; `Response.Webhook`'ta yeni `posSaleToken` (POS satışı dışındaki olaylarda `null`).
+
+Var olan çağrılar değişmeden çalışır; kırıcı değişiklik yok.
 
 ## 1.0.8'deki değişiklikler
 

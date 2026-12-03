@@ -250,6 +250,35 @@ export class Client extends SignedClient {
     }
 
     /**
+     * Send a sale to one of the team's POS devices, which takes the payment
+     * and prints the receipt. The answer comes at once, the sale usually
+     * still `pending`; `retrievePOSSales()` and the `pos_sale.*` webhooks
+     * say how it ended. The same reference sent again never charges twice.
+     */
+    async createPOSSale(posSale: Request.CreatePOSSale): Promise<Response.POSSaleDetails> {
+        return Response.POSSaleDetails.fromBody(await this.send(body.createPOSSale(posSale)));
+    }
+
+    /**
+     * POS sales as they stand — by token, by the merchant's reference, or
+     * the ones made between two days — the ones rung up in Shopify POS on
+     * the team's devices included.
+     */
+    async retrievePOSSales(posSales: Request.RetrievePOSSales = {}): Promise<Response.POSSaleList> {
+        return Response.POSSaleList.fromBody(await this.send(body.retrievePOSSales(posSales)));
+    }
+
+    /**
+     * Give up on a sale that did not go through. A device that turns the
+     * step down does not raise: the answer says why and the sale stays as
+     * it was. A split sale gives its cards back one call at a time; call
+     * again while the sale is still `failed`.
+     */
+    async cancelPOSSale(posSale: Request.CancelPOSSale): Promise<Response.POSSaleDetails> {
+        return Response.POSSaleDetails.fromBody(await this.send(body.cancelPOSSale(posSale)));
+    }
+
+    /**
      * The providers a payment account may be added for, each with the
      * settings it asks for. Like every method down to `createLogo()`, this
      * only works on a team a partner opened; any other team gets a

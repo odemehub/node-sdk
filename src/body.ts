@@ -392,6 +392,44 @@ export function retrieveBankTransactions(message: Request.RetrieveBankTransactio
     }));
 }
 
+function posSaleItem(item: Request.POSSaleItem): Body {
+    return said({
+        name: item.name,
+        quantity: item.quantity,
+        unit_amount: item.unitAmount,
+        tax_rate: item.taxRate,
+        discount_amount: item.discountAmount,
+    });
+}
+
+function posSalePayment(payment: Request.POSSalePayment): Body {
+    return {
+        type: payment.type,
+        amount: payment.amount,
+    };
+}
+
+export function createPOSSale(message: Request.CreatePOSSale): Message {
+    return post('create-pos-sale', {
+        pos_sale: said({
+            reference: message.reference,
+            pos_device_token: message.posDeviceToken,
+            currency: message.currency,
+            payment_type: message.paymentType,
+            payments: message.payments?.map(posSalePayment),
+            items: message.items.map(posSaleItem),
+        }),
+    });
+}
+
+export function retrievePOSSales(message: Request.RetrievePOSSales): Message {
+    return retrieve('retrieve-pos-sales', message);
+}
+
+export function cancelPOSSale(message: Request.CancelPOSSale): Message {
+    return post(`cancel-pos-sale/${token(message.token)}`, { token: message.token });
+}
+
 export function retrieveProviders(): Message {
     return post('retrieve-providers', {});
 }

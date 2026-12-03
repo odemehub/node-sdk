@@ -8,9 +8,9 @@
  * answers a refusal with `ValidationError`, field by field.
  */
 
-import type { AmountType, Currency, CurrencyType, Known, Period, SubscriptionStatus, TaxMode, WebhookEvent } from './enums.js';
+import type { AmountType, Currency, CurrencyType, Known, Period, POSPaymentType, SubscriptionStatus, TaxMode, WebhookEvent } from './enums.js';
 
-export type { AmountType, Currency, CurrencyType, Period, TaxMode } from './enums.js';
+export type { AmountType, Currency, CurrencyType, Period, POSPaymentType, TaxMode } from './enums.js';
 
 /**
  * The card a payment is attempted with. The number and the security code
@@ -665,6 +665,83 @@ export interface RetrieveBankTransactions {
 }
 
 /**
+ * One line of a sale sent to a POS device, printed on its receipt. Every
+ * line carries what a fiscal receipt needs; the sale comes to what its
+ * lines come to.
+ */
+export interface POSSaleItem {
+    /** At most 255 characters; the receipt prints the first 40. */
+    name: string;
+    /** 1 to 9999. */
+    quantity: number;
+    /** The price of one, tax included, as digits with the kurus behind a point: '50.00'. */
+    unitAmount: string;
+    /** The VAT inside the price, as a whole percentage: 0, 1, 10 or 20. */
+    taxRate: number;
+    /** What is taken off the line as a whole, less than the line comes to: '10.00'. Left out, nothing. */
+    discountAmount?: string;
+}
+
+/**
+ * One part of a sale split between cash and cards.
+ */
+export interface POSSalePayment {
+    /** `cash` or `card`; at most one cash part and one to five cards. */
+    type: Extract<POSPaymentType, 'cash' | 'card'>;
+    /** What this part pays, as digits with the kurus behind a point: '250.00'. */
+    amount: string;
+}
+
+/**
+ * A sale sent to one of the team's POS devices, which takes the payment
+ * and prints the receipt. The answer comes at once, the sale usually
+ * `pending`: the device then waits up to a minute for the card, and
+ * `retrievePOSSales()` or the `pos_sale.*` webhooks say how it ended.
+ * There is no amount: the sale comes to what its lines come to.
+ *
+ * A reference is rung up once, so a call sent again never charges the
+ * customer twice. Sent again while its sale runs or after it went through,
+ * the same sale comes back as it is; a sale that stopped partway on its
+ * device is carried on there, and the body must say the same as before; a
+ * sale that failed leaving nothing behind, or was cancelled, starts over
+ * with what is sent now. One that left a half document on the device has
+ * to be cancelled with `cancelPOSSale()` first.
+ */
+export interface CreatePOSSale {
+    /** The merchant's own reference for the sale: at most 64 of A–Z, a–z, 0–9, `.`, `_` and `-`. */
+    reference: string;
+    /** `cash`, `card`, or `split` into `payments`. */
+    paymentType: POSPaymentType;
+    /** What is sold; one line to a hundred. */
+    items: POSSaleItem[];
+    /** The POS device the sale goes to, as the panel's POS Cihazları lists it. Left out, the team's default device. */
+    posDeviceToken?: string;
+    /** Only the lira is taken. Left out, the lira. */
+    currency?: Extract<Currency, 'TRY'>;
+    /** The parts a `split` sale is paid in, two to six, adding up to the sale; passed over on the others. */
+    payments?: POSSalePayment[];
+}
+
+/**
+ * POS sales asked after: one by its token, the ones sent under the
+ * merchant's reference, or the ones made between two days. Sales rung up
+ * in Shopify POS on the team's devices are listed too; they carry no
+ * reference.
+ */
+export type RetrievePOSSales = Retrieve;
+
+/**
+ * Giving up on a sale sent through the gateway that did not go through
+ * (`failed`); a Shopify POS sale is given up on in Shopify POS. A split
+ * sale gives its cards back one call at a time: while the answer still
+ * says `failed`, call again.
+ */
+export interface CancelPOSSale {
+    /** The sale's token in the gateway. */
+    token: string;
+}
+
+/**
  * A payment account added to a partner's team, for one of the providers
  * `retrieveProviders()` lists. Whether the provider takes the settings is
  * not asked here, the way the panel does not ask until told to; a payment
@@ -847,7 +924,7 @@ export interface CreateTeam {
     timezone?: string;
     /**
      * The modules it uses: `api`, `orders`, `subscription`,
-     * `payment_links`, `saved_cards`, `bank_transactions`. The sandbox
+     * `payment_links`, `saved_cards`, `bank_transactions`, `pos`. The sandbox
      * opens every module and leaves this unread.
      */
     modules?: string[];
