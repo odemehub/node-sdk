@@ -106,7 +106,7 @@ Kayıtlı kartla ödemede `card` yerine `savedCardToken` verilir; ödeme kartın
 
 **Müşteriler.** `customer.reference` gönderdiğiniz ödeme başarılı olunca geçit müşteriyi o referansla çalışma alanınızın müşteri listesine yazar ya da günceller; başarısız ödeme müşteriye dokunmaz. Referans göndermezseniz ödeme yine alınır ama müşteri kaydedilmez ve kart saklanamaz. Saklanan kart müşteriye bağlanır; müşterinin son ödeme yaptığı kart varsayılan kartı olur.
 
-**Varsayılan Ödeyen.** Ödeme ve kart saklama istekleri `Request.PaymentCustomer` alır; fatura adresinin sekiz kişi alanı zorunludur, gönderim adresi yoktur. Panelde **Ödeme Ayarları → Varsayılan Ödeyen** açıksa `billingAddress`'i ve alanlarını eksik bırakabilirsiniz, ödemede `customer`'ı hiç göndermeyebilirsiniz; eksikler ödeme sağlayıcısına varsayılan ödeyenden gider, müşteri kaydına yalnızca gönderdikleriniz yazılır. Kart saklarken ve kayıtlı kartla öderken `customer.reference` yine zorunludur. SDK bu kuralı denetlemez; ayar kapalıyken eksik alanlar geçitten `ValidationError` döner.
+**Varsayılan Ödeyen.** Ödeme ve kart saklama istekleri `Request.PaymentCustomer` alır; fatura adresinin kişi alanları zorunludur, gönderim adresi yoktur. Türkiye dışında (`country` `TR` değilse) `province` şehirdir, `district` eyalet / bölgedir ve verilmeyebilir; `postalCode` her ülkede isteğe bağlıdır. Panelde **Ödeme Ayarları → Varsayılan Ödeyen** açıksa `billingAddress`'i ve alanlarını eksik bırakabilirsiniz, ödemede `customer`'ı hiç göndermeyebilirsiniz; eksikler ödeme sağlayıcısına varsayılan ödeyenden gider, müşteri kaydına yalnızca gönderdikleriniz yazılır. Kart saklarken ve kayıtlı kartla öderken `customer.reference` yine zorunludur. SDK bu kuralı denetlemez; ayar kapalıyken eksik alanlar geçitten `ValidationError` döner.
 
 Tutarlar nokta ayraçlı ve en çok iki ondalıklı metindir: `'100'`, `'100.1'`, `'100.10'`. İmzalanıp gönderildiği gibi kalır, yolda yuvarlanmaz. Para birimi (`'TRY'`, `'USD'`, `'EUR'`, `'GBP'`) boş bırakılırsa TRY'dir. Taksit yalnızca TRY'de 1'den büyük olabilir.
 
@@ -722,6 +722,10 @@ Reddedilen ödeme, iade ya da kart saklama hata değildir; `result.successful` f
 ## İstek sınırları
 
 Sınırlar çalışma alanı başına ve dakikalıktır: bütün uçlar için toplam 300 istek; para hareket ettiren uçlar (`secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `cancel-pos-sale`) için ayrıca 60 istek. Banka hareketleri uçları yalnızca genel sınıra girer. Sınır aşılırsa `RateLimitError` fırlatılır; `retryAfter` saniye bekleyip yeniden deneyin.
+
+## 1.0.10'daki değişiklikler
+
+- **Posta kodu:** `Request.Person` / `Request.Address` / `Request.BillingAddress`'e isteğe bağlı `postalCode` (`postal_code`), `Response.Address`'e `postalCode` eklendi. Türkiye dışında (`country` `TR` değilse) `district` (eyalet / bölge) de isteğe bağlıdır, `province` şehirdir. Kırıcı değişiklik yok.
 
 ## 1.0.9'daki değişiklikler
 

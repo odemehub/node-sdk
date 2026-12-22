@@ -8,9 +8,26 @@
  * answers a refusal with `ValidationError`, field by field.
  */
 
-import type { AmountType, Currency, CurrencyType, Known, Period, POSPaymentType, SubscriptionStatus, TaxMode, WebhookEvent } from './enums.js';
+import type {
+  AmountType,
+  Currency,
+  CurrencyType,
+  Known,
+  Period,
+  POSPaymentType,
+  SubscriptionStatus,
+  TaxMode,
+  WebhookEvent,
+} from "./enums.js";
 
-export type { AmountType, Currency, CurrencyType, Period, POSPaymentType, TaxMode } from './enums.js';
+export type {
+  AmountType,
+  Currency,
+  CurrencyType,
+  Period,
+  POSPaymentType,
+  TaxMode,
+} from "./enums.js";
 
 /**
  * The card a payment is attempted with. The number and the security code
@@ -18,35 +35,39 @@ export type { AmountType, Currency, CurrencyType, Period, POSPaymentType, TaxMod
  * and the tail digits of the number and no digit of the code.
  */
 export interface Card {
-    holderName: string;
-    /** The number, digits only; it may be written in groups with spaces. */
-    number: string;
-    securityCode: string;
-    /** Two digits, e.g. 04. */
-    expiryMonth: string;
-    /** Four digits, e.g. 2030. */
-    expiryYear: string;
-    /**
-     * Whether the customer asked for this card to be kept, so they can pay
-     * with it again without typing it out. It is kept for the customer named
-     * by `customer.reference`, which then has to be sent, and the account's
-     * provider has to be able to charge a kept card.
-     */
-    shouldSave?: boolean;
+  holderName: string;
+  /** The number, digits only; it may be written in groups with spaces. */
+  number: string;
+  securityCode: string;
+  /** Two digits, e.g. 04. */
+  expiryMonth: string;
+  /** Four digits, e.g. 2030. */
+  expiryYear: string;
+  /**
+   * Whether the customer asked for this card to be kept, so they can pay
+   * with it again without typing it out. It is kept for the customer named
+   * by `customer.reference`, which then has to be sent, and the account's
+   * provider has to be able to charge a kept card.
+   */
+  shouldSave?: boolean;
 }
 
 /**
- * The person a bill goes to or goods go to, field by field.
+ * The person a bill goes to or goods go to, field by field. Outside Türkiye
+ * (`country` other than `TR`) the province is the city and the district is
+ * the state or region, which may be left out; the postal code may be left
+ * out anywhere.
  */
 export interface Person {
-    firstname: string;
-    lastname: string;
-    email: string;
-    phone: string;
-    address: string;
-    district: string;
-    province: string;
-    country: string;
+  firstname: string;
+  lastname: string;
+  email: string;
+  phone: string;
+  address: string;
+  district: string;
+  province: string;
+  country: string;
+  postalCode?: string;
 }
 
 /**
@@ -54,9 +75,9 @@ export interface Person {
  * given together or not at all, and only in the billing address.
  */
 export interface Company {
-    companyTitle?: string;
-    taxNumber?: string;
-    taxOffice?: string;
+  companyTitle?: string;
+  taxNumber?: string;
+  taxOffice?: string;
 }
 
 /**
@@ -80,10 +101,10 @@ export type BillingAddress = Partial<Person> & Company;
  * payer is nobody the team keeps.
  */
 export interface Customer {
-    /** The key the merchant keeps this customer under in its own system. */
-    reference?: string;
-    billingAddress?: BillingAddress;
-    shippingAddress?: Address;
+  /** The key the merchant keeps this customer under in its own system. */
+  reference?: string;
+  billingAddress?: BillingAddress;
+  shippingAddress?: Address;
 }
 
 /**
@@ -95,16 +116,16 @@ export interface Customer {
  * kept for, and a kept card only charged for, a customer named by it.
  */
 export interface PaymentCustomer {
-    /** The key the merchant keeps this customer under in its own system. */
-    reference?: string;
-    /**
-     * All eight person fields; the three company fields together or not at
-     * all. Where the team uses a default payer, any of it — the address
-     * itself included — may be left out and is filled from the default
-     * payer; otherwise the gateway answers what is missing with a
-     * `ValidationError`.
-     */
-    billingAddress?: BillingAddress;
+  /** The key the merchant keeps this customer under in its own system. */
+  reference?: string;
+  /**
+   * The person fields (a postal code, and a district abroad, optional); the three company fields together or not at
+   * all. Where the team uses a default payer, any of it — the address
+   * itself included — may be left out and is filled from the default
+   * payer; otherwise the gateway answers what is missing with a
+   * `ValidationError`.
+   */
+  billingAddress?: BillingAddress;
 }
 
 /**
@@ -113,53 +134,53 @@ export interface PaymentCustomer {
  * both: the gateway turns down a body that names both.
  */
 export interface Payment {
-    /**
-     * The reference the payment is known by in the calling system, such as
-     * SIP-10231. It has to carry at least one digit: its digits end the
-     * order number the bank is sent, so the payment can be found in the
-     * bank's panel by it.
-     */
-    reference: string;
-    /**
-     * The amount, as digits with the kurus behind a point: '100', '100.1'
-     * or '100.10'. A comma is refused. It is a string so that it is signed
-     * and sent exactly as it is written here, with no rounding on the way.
-     */
-    amount: string;
-    /** 1 to 12. More than one only for a payment asked for and charged in lira. */
-    installmentNumber: number;
-    /** The address the customer is paying from, as the merchant sees it. */
-    ip: string;
-    /**
-     * Who the payment is for. Left out only where the team fills the payer
-     * from its default payer (Varsayılan Ödeyen); a card kept, or a kept
-     * card charged, still needs `customer.reference`.
-     */
-    customer?: PaymentCustomer;
-    /** The card typed in. Left out only when a kept card is named instead. */
-    card?: Card;
-    /**
-     * A card the customer let the merchant keep, by the token the gateway
-     * gave it. It is only charged for the customer it was kept for — the
-     * same `customer.reference` — and at the account it is kept at, so no
-     * `paymentProviderToken` is sent with it.
-     */
-    savedCardToken?: string;
-    /** Left out, the gateway takes the lira. */
-    currency?: Currency;
-    /**
-     * The payment account to charge through. Left out, the team's routing
-     * rules pick the account, and the team's default account is used when
-     * none of them holds.
-     */
-    paymentProviderToken?: string;
-    /**
-     * What is being sold, where the customer spreads the amount over months
-     * and the bank takes something for the waiting on top of it. Never more
-     * than the amount. Left out where the two are the same, which is most
-     * payments.
-     */
-    baseAmount?: string;
+  /**
+   * The reference the payment is known by in the calling system, such as
+   * SIP-10231. It has to carry at least one digit: its digits end the
+   * order number the bank is sent, so the payment can be found in the
+   * bank's panel by it.
+   */
+  reference: string;
+  /**
+   * The amount, as digits with the kurus behind a point: '100', '100.1'
+   * or '100.10'. A comma is refused. It is a string so that it is signed
+   * and sent exactly as it is written here, with no rounding on the way.
+   */
+  amount: string;
+  /** 1 to 12. More than one only for a payment asked for and charged in lira. */
+  installmentNumber: number;
+  /** The address the customer is paying from, as the merchant sees it. */
+  ip: string;
+  /**
+   * Who the payment is for. Left out only where the team fills the payer
+   * from its default payer (Varsayılan Ödeyen); a card kept, or a kept
+   * card charged, still needs `customer.reference`.
+   */
+  customer?: PaymentCustomer;
+  /** The card typed in. Left out only when a kept card is named instead. */
+  card?: Card;
+  /**
+   * A card the customer let the merchant keep, by the token the gateway
+   * gave it. It is only charged for the customer it was kept for — the
+   * same `customer.reference` — and at the account it is kept at, so no
+   * `paymentProviderToken` is sent with it.
+   */
+  savedCardToken?: string;
+  /** Left out, the gateway takes the lira. */
+  currency?: Currency;
+  /**
+   * The payment account to charge through. Left out, the team's routing
+   * rules pick the account, and the team's default account is used when
+   * none of them holds.
+   */
+  paymentProviderToken?: string;
+  /**
+   * What is being sold, where the customer spreads the amount over months
+   * and the bank takes something for the waiting on top of it. Never more
+   * than the amount. Left out where the two are the same, which is most
+   * payments.
+   */
+  baseAmount?: string;
 }
 
 /**
@@ -168,8 +189,8 @@ export interface Payment {
  * posts them back to `callbackUrl` once they are done.
  */
 export interface SecurePayment extends Payment {
-    /** Where the customer is posted back to once they are done at their bank. */
-    callbackUrl: string;
+  /** Where the customer is posted back to once they are done at their bank. */
+  callbackUrl: string;
 }
 
 /**
@@ -183,8 +204,8 @@ export type RegularPayment = Payment;
  * token the gateway gave it.
  */
 export interface PaymentMessage {
-    /** The payment's token in the gateway, as it answered when the payment was made. */
-    token: string;
+  /** The payment's token in the gateway, as it answered when the payment was made. */
+  token: string;
 }
 
 /**
@@ -192,13 +213,13 @@ export interface PaymentMessage {
  * or in part.
  */
 export interface RefundPayment extends PaymentMessage {
-    /**
-     * How much goes back, as digits with the kurus behind a point: '35.50'.
-     * Leave it out and everything the payment has left in it goes back. It
-     * is never more than the payment has left: the gateway turns down
-     * anything larger.
-     */
-    amount?: string;
+  /**
+   * How much goes back, as digits with the kurus behind a point: '35.50'.
+   * Leave it out and everything the payment has left in it goes back. It
+   * is never more than the payment has left: the gateway turns down
+   * anything larger.
+   */
+  amount?: string;
 }
 
 /**
@@ -213,18 +234,18 @@ export type CancelPayment = PaymentMessage;
  * the head of the number is sent, never the whole of it.
  */
 export interface RetrieveBin {
-    /** The first six to eight digits of the card. */
-    bin: string;
-    /** What the payment would come to, as digits with the kurus behind a point: '1000.00'. */
-    amount: string;
-    /**
-     * The account to ask. Left out, the account the team's routing rules
-     * would send the card to is asked — the default one when none of them
-     * holds — so the instalments match a payment that names no account either.
-     */
-    paymentProviderToken?: string;
-    /** The money the payment is taken in; the lira unless another is named. */
-    currency?: Currency;
+  /** The first six to eight digits of the card. */
+  bin: string;
+  /** What the payment would come to, as digits with the kurus behind a point: '1000.00'. */
+  amount: string;
+  /**
+   * The account to ask. Left out, the account the team's routing rules
+   * would send the card to is asked — the default one when none of them
+   * holds — so the instalments match a payment that names no account either.
+   */
+  paymentProviderToken?: string;
+  /** The money the payment is taken in; the lira unless another is named. */
+  currency?: Currency;
 }
 
 /**
@@ -232,23 +253,23 @@ export interface RetrieveBin {
  * of, sent as it is sold: nothing is looked up in a catalogue.
  */
 export interface Item {
-    name: string;
-    /** The price of one, tax included, as digits with the kurus behind a point: '120.00'. */
-    unitAmount: string;
-    /** 1 to 9999. */
-    quantity: number;
-    /** The tax inside the price, as a percentage: '20' or '20.00'. Left out, the line carries no tax. */
-    taxRate?: string;
-    /** The merchant's own key for what is on the line, if it has one. */
-    reference?: string;
-    /** The http or https address of the picture shown beside the line at checkout. */
-    image?: string;
-    /**
-     * Whether the line is also kept on the team's product list: written
-     * there under its reference, or the product with that reference brought
-     * up to the line. A line kept so has to carry a reference.
-     */
-    saveAsProduct?: boolean;
+  name: string;
+  /** The price of one, tax included, as digits with the kurus behind a point: '120.00'. */
+  unitAmount: string;
+  /** 1 to 9999. */
+  quantity: number;
+  /** The tax inside the price, as a percentage: '20' or '20.00'. Left out, the line carries no tax. */
+  taxRate?: string;
+  /** The merchant's own key for what is on the line, if it has one. */
+  reference?: string;
+  /** The http or https address of the picture shown beside the line at checkout. */
+  image?: string;
+  /**
+   * Whether the line is also kept on the team's product list: written
+   * there under its reference, or the product with that reference brought
+   * up to the line. A line kept so has to carry a reference.
+   */
+  saveAsProduct?: boolean;
 }
 
 /**
@@ -259,10 +280,10 @@ export interface Item {
  * `{ individual: null, commercial: null }` lifts it.
  */
 export interface MaxInstallments {
-    /** The most instalments on an individual card; `null` for no limit. */
-    individual?: number | null;
-    /** The most instalments on a commercial card; `null` for no limit. */
-    commercial?: number | null;
+  /** The most instalments on an individual card; `null` for no limit. */
+  individual?: number | null;
+  /** The most instalments on a commercial card; `null` for no limit. */
+  commercial?: number | null;
 }
 
 /**
@@ -277,46 +298,46 @@ export interface MaxInstallments {
  * this one from then on, to ask after it or change it.
  */
 export interface CheckoutMessage {
-    /** The reference it is known by in the calling system. Has to carry at least one digit; it need not be unique. */
-    reference: string;
-    /** Where the customer is posted back to once it is paid. */
-    successUrl: string;
-    /** What it is for; one line to a hundred. */
-    items: Item[];
-    /** Who it is for, as far as the merchant knows; the rest is asked on the checkout page. */
-    customer?: Customer;
-    /** Where the customer goes if they turn back without paying. */
-    cancelUrl?: string;
-    description?: string;
-    /** Left out, the gateway takes the lira. */
-    currency?: Currency;
-    /**
-     * The payment account it is paid through. Left out, the merchant's Gate
-     * rules pick the account when the customer pays, and its default account
-     * is used where none of them holds.
-     */
-    paymentProviderToken?: string;
-    /**
-     * Whether the checkout page asks the payer where the goods go. One who
-     * is picks a way of sending from the team's own list, of those that send
-     * there, and its price is added to the amount.
-     */
-    requiresShipping?: boolean;
-    /**
-     * Whether the customer stays as sent: the checkout page asks the payer
-     * nothing about who they are and only shows it. Takes a customer with a
-     * whole billing address, and a whole shipping address too when the
-     * goods are sent.
-     */
-    locksCustomer?: boolean;
-    /**
-     * Whether the customer is sent an e-mail at their billing address: on an
-     * order once it is paid, on a subscription whenever where it stands
-     * changes.
-     */
-    emailsCustomer?: boolean;
-    /** The most instalments the checkout page offers, for individual and commercial cards apart. Left out, the team's own installment settings hold. */
-    maxInstallments?: MaxInstallments;
+  /** The reference it is known by in the calling system. Has to carry at least one digit; it need not be unique. */
+  reference: string;
+  /** Where the customer is posted back to once it is paid. */
+  successUrl: string;
+  /** What it is for; one line to a hundred. */
+  items: Item[];
+  /** Who it is for, as far as the merchant knows; the rest is asked on the checkout page. */
+  customer?: Customer;
+  /** Where the customer goes if they turn back without paying. */
+  cancelUrl?: string;
+  description?: string;
+  /** Left out, the gateway takes the lira. */
+  currency?: Currency;
+  /**
+   * The payment account it is paid through. Left out, the merchant's Gate
+   * rules pick the account when the customer pays, and its default account
+   * is used where none of them holds.
+   */
+  paymentProviderToken?: string;
+  /**
+   * Whether the checkout page asks the payer where the goods go. One who
+   * is picks a way of sending from the team's own list, of those that send
+   * there, and its price is added to the amount.
+   */
+  requiresShipping?: boolean;
+  /**
+   * Whether the customer stays as sent: the checkout page asks the payer
+   * nothing about who they are and only shows it. Takes a customer with a
+   * whole billing address, and a whole shipping address too when the
+   * goods are sent.
+   */
+  locksCustomer?: boolean;
+  /**
+   * Whether the customer is sent an e-mail at their billing address: on an
+   * order once it is paid, on a subscription whenever where it stands
+   * changes.
+   */
+  emailsCustomer?: boolean;
+  /** The most instalments the checkout page offers, for individual and commercial cards apart. Left out, the team's own installment settings hold. */
+  maxInstallments?: MaxInstallments;
 }
 
 /**
@@ -325,22 +346,22 @@ export interface CheckoutMessage {
  * replace every line there was. A field set to `null` is set to nothing.
  */
 export interface UpdateCheckoutMessage {
-    reference?: string;
-    successUrl?: string;
-    items?: Item[];
-    /** What is sent of the customer is written over what there was of them; a reference sent takes the place of the one there was. */
-    customer?: Customer;
-    cancelUrl?: string | null;
-    description?: string | null;
-    /** `null` sets it back to the lira. */
-    currency?: Currency | null;
-    /** `null` leaves the account to the team's Gate rules and default account again. */
-    paymentProviderToken?: string | null;
-    requiresShipping?: boolean | null;
-    locksCustomer?: boolean | null;
-    emailsCustomer?: boolean | null;
-    /** Takes the place of the limit there was; `{ individual: null, commercial: null }` lifts it. */
-    maxInstallments?: MaxInstallments;
+  reference?: string;
+  successUrl?: string;
+  items?: Item[];
+  /** What is sent of the customer is written over what there was of them; a reference sent takes the place of the one there was. */
+  customer?: Customer;
+  cancelUrl?: string | null;
+  description?: string | null;
+  /** `null` sets it back to the lira. */
+  currency?: Currency | null;
+  /** `null` leaves the account to the team's Gate rules and default account again. */
+  paymentProviderToken?: string | null;
+  requiresShipping?: boolean | null;
+  locksCustomer?: boolean | null;
+  emailsCustomer?: boolean | null;
+  /** Takes the place of the limit there was; `{ individual: null, commercial: null }` lifts it. */
+  maxInstallments?: MaxInstallments;
 }
 
 /**
@@ -352,8 +373,8 @@ export type CreateOrder = CheckoutMessage;
  * A change to an open order. A paid order never changes.
  */
 export interface UpdateOrder extends UpdateCheckoutMessage {
-    /** The order's token in the gateway. */
-    token: string;
+  /** The order's token in the gateway. */
+  token: string;
 }
 
 /**
@@ -364,12 +385,12 @@ export interface UpdateOrder extends UpdateCheckoutMessage {
  * for them.
  */
 export interface CreateSubscription extends CheckoutMessage {
-    /** How often it renews. */
-    period: Period;
-    /** Who it is for; the key is required, the rest is asked on the checkout page. */
-    customer: Customer & { reference: string };
-    /** How many renewals are paid in all, 1 to 1000. Left out, it runs until it is called off. */
-    renewalLimit?: number;
+  /** How often it renews. */
+  period: Period;
+  /** Who it is for; the key is required, the rest is asked on the checkout page. */
+  customer: Customer & { reference: string };
+  /** How many renewals are paid in all, 1 to 1000. Left out, it runs until it is called off. */
+  renewalLimit?: number;
 }
 
 /**
@@ -384,13 +405,13 @@ export interface CreateSubscription extends CheckoutMessage {
  * end.
  */
 export interface UpdateSubscription extends UpdateCheckoutMessage {
-    /** The subscription's token in the gateway. */
-    token: string;
-    /** Only `cancelled` is taken; the other states follow the payments. */
-    status?: Extract<SubscriptionStatus, 'cancelled'>;
-    period?: Period;
-    /** 1 to 1000, and never fewer than the renewals already paid; `null` runs it until it is called off. */
-    renewalLimit?: number | null;
+  /** The subscription's token in the gateway. */
+  token: string;
+  /** Only `cancelled` is taken; the other states follow the payments. */
+  status?: Extract<SubscriptionStatus, "cancelled">;
+  period?: Period;
+  /** 1 to 1000, and never fewer than the renewals already paid; `null` runs it until it is called off. */
+  renewalLimit?: number | null;
 }
 
 /**
@@ -410,37 +431,37 @@ export interface UpdateSubscription extends UpdateCheckoutMessage {
  * reference is given one of the form `LINK{n}`.
  */
 export interface CreatePaymentLink {
-    /** The money the link is priced in, and the one the payer starts with where they may pick another. */
-    currency: Currency;
-    /** What the link is for; one line to a hundred on a `fixed` link, passed over on the others. */
-    items?: Item[];
-    /** The reference the link is known by in the calling system. Has to carry at least one digit; it need not be unique. */
-    reference?: string;
-    description?: string;
-    /** The account the link is paid through; it has to take 3D payments. Left out, Gate rules and the default account decide when it is paid. */
-    paymentProviderToken?: string;
-    /** What the payer pays: the lines (`fixed`), or an amount they pick. Left out, `fixed`. */
-    amountType?: AmountType;
-    /** The name of the one line a payment is made up of where the payer picks the amount; needed there. */
-    itemName?: string;
-    /** The amounts the payer picks from, at most ten, as digits with the kurus behind a point: '100.00'. Needed for `predefined` and `predefined_and_custom`. */
-    predefinedAmounts?: string[];
-    /** The tax on the amount the payer picks, as a percentage: '20'. Left out, it carries none. */
-    taxRate?: string;
-    /** Whether `taxRate` is inside the amount the payer picks or added on top of it. Left out, `inclusive`. */
-    taxMode?: TaxMode;
-    /** Whether the payer may pick the money. Left out, `fixed`: the link is paid in `currency`. */
-    currencyType?: CurrencyType;
-    /** The money the payer may pick besides `currency`; needed for `selectable`. */
-    currencies?: Currency[];
-    /** Whether the payer is sent an e-mail, at the address they give on the checkout page, once their payment goes through. Left out, they are not. */
-    emailsCustomer?: boolean;
-    /** The most instalments the checkout page offers, for individual and commercial cards apart. Left out, the team's own installment settings hold. */
-    maxInstallments?: MaxInstallments;
-    /** The last day the link may be paid, as `YYYY-MM-DD` in the team's own time; today or later. Left out, it never runs out. */
-    expiresAt?: string;
-    /** Whether the link takes payments. Left out, it does. */
-    isActive?: boolean;
+  /** The money the link is priced in, and the one the payer starts with where they may pick another. */
+  currency: Currency;
+  /** What the link is for; one line to a hundred on a `fixed` link, passed over on the others. */
+  items?: Item[];
+  /** The reference the link is known by in the calling system. Has to carry at least one digit; it need not be unique. */
+  reference?: string;
+  description?: string;
+  /** The account the link is paid through; it has to take 3D payments. Left out, Gate rules and the default account decide when it is paid. */
+  paymentProviderToken?: string;
+  /** What the payer pays: the lines (`fixed`), or an amount they pick. Left out, `fixed`. */
+  amountType?: AmountType;
+  /** The name of the one line a payment is made up of where the payer picks the amount; needed there. */
+  itemName?: string;
+  /** The amounts the payer picks from, at most ten, as digits with the kurus behind a point: '100.00'. Needed for `predefined` and `predefined_and_custom`. */
+  predefinedAmounts?: string[];
+  /** The tax on the amount the payer picks, as a percentage: '20'. Left out, it carries none. */
+  taxRate?: string;
+  /** Whether `taxRate` is inside the amount the payer picks or added on top of it. Left out, `inclusive`. */
+  taxMode?: TaxMode;
+  /** Whether the payer may pick the money. Left out, `fixed`: the link is paid in `currency`. */
+  currencyType?: CurrencyType;
+  /** The money the payer may pick besides `currency`; needed for `selectable`. */
+  currencies?: Currency[];
+  /** Whether the payer is sent an e-mail, at the address they give on the checkout page, once their payment goes through. Left out, they are not. */
+  emailsCustomer?: boolean;
+  /** The most instalments the checkout page offers, for individual and commercial cards apart. Left out, the team's own installment settings hold. */
+  maxInstallments?: MaxInstallments;
+  /** The last day the link may be paid, as `YYYY-MM-DD` in the team's own time; today or later. Left out, it never runs out. */
+  expiresAt?: string;
+  /** Whether the link takes payments. Left out, it does. */
+  isActive?: boolean;
 }
 
 /**
@@ -453,29 +474,29 @@ export interface CreatePaymentLink {
  * token is turned down with a `ValidationError`.
  */
 export interface UpdatePaymentLink {
-    /** The link's token in the gateway. */
-    token: string;
-    items?: Item[];
-    currency?: Currency;
-    /** `null` gives the link a new reference of the form `LINK{n}`, the way one opened without a reference is given one. */
-    reference?: string | null;
-    description?: string | null;
-    paymentProviderToken?: string | null;
-    amountType?: AmountType;
-    itemName?: string | null;
-    predefinedAmounts?: string[] | null;
-    /** `null` leaves the amount the payer picks without tax. */
-    taxRate?: string | null;
-    /** `null` sets it back to `inclusive`. */
-    taxMode?: TaxMode | null;
-    currencyType?: CurrencyType;
-    currencies?: Currency[] | null;
-    emailsCustomer?: boolean;
-    /** Takes the place of the limit there was; `{ individual: null, commercial: null }` lifts it. */
-    maxInstallments?: MaxInstallments;
-    /** As `YYYY-MM-DD` in the team's own time; `null` lets it never run out. */
-    expiresAt?: string | null;
-    isActive?: boolean;
+  /** The link's token in the gateway. */
+  token: string;
+  items?: Item[];
+  currency?: Currency;
+  /** `null` gives the link a new reference of the form `LINK{n}`, the way one opened without a reference is given one. */
+  reference?: string | null;
+  description?: string | null;
+  paymentProviderToken?: string | null;
+  amountType?: AmountType;
+  itemName?: string | null;
+  predefinedAmounts?: string[] | null;
+  /** `null` leaves the amount the payer picks without tax. */
+  taxRate?: string | null;
+  /** `null` sets it back to `inclusive`. */
+  taxMode?: TaxMode | null;
+  currencyType?: CurrencyType;
+  currencies?: Currency[] | null;
+  emailsCustomer?: boolean;
+  /** Takes the place of the limit there was; `{ individual: null, commercial: null }` lifts it. */
+  maxInstallments?: MaxInstallments;
+  /** As `YYYY-MM-DD` in the team's own time; `null` lets it never run out. */
+  expiresAt?: string | null;
+  isActive?: boolean;
 }
 
 /**
@@ -489,11 +510,11 @@ export interface UpdatePaymentLink {
  * and the ones with a real card store do not. It is never stored.
  */
 export interface CreateSavedCard {
-    /** Who the card belongs to: the key, always, and the whole billing address; where the team uses a default payer, the address or any of it may be left out and is filled from the default payer. */
-    customer: { reference: string; billingAddress?: BillingAddress };
-    card: Omit<Card, 'securityCode' | 'shouldSave'> & { securityCode?: string };
-    /** The payment account to keep the card at; it has to keep cards. Left out, the team's default account is used. */
-    paymentProviderToken?: string;
+  /** Who the card belongs to: the key, always, and the whole billing address; where the team uses a default payer, the address or any of it may be left out and is filled from the default payer. */
+  customer: { reference: string; billingAddress?: BillingAddress };
+  card: Omit<Card, "securityCode" | "shouldSave"> & { securityCode?: string };
+  /** The payment account to keep the card at; it has to keep cards. Left out, the team's default account is used. */
+  paymentProviderToken?: string;
 }
 
 /**
@@ -501,8 +522,8 @@ export interface CreateSavedCard {
  * gave it.
  */
 export interface SavedCardMessage {
-    /** The card's token in the gateway. */
-    token: string;
+  /** The card's token in the gateway. */
+  token: string;
 }
 
 /**
@@ -511,8 +532,8 @@ export interface SavedCardMessage {
  * customer's cards is made the default instead.
  */
 export interface UpdateSavedCard extends SavedCardMessage {
-    /** Left out, true; the gateway takes nothing else. */
-    isDefault?: boolean;
+  /** Left out, true; the gateway takes nothing else. */
+  isDefault?: boolean;
 }
 
 /**
@@ -536,18 +557,18 @@ export type DeleteSavedCard = SavedCardMessage;
  * 250 records.
  */
 export interface Retrieve {
-    /** The record's token in the gateway. */
-    token?: string;
-    /** The merchant's own reference for them. */
-    reference?: string;
-    /** The first day, as `YYYY-MM-DD`. Given together with `createdTo`. */
-    createdFrom?: string;
-    /** The last day, as `YYYY-MM-DD`, at most six days after the first. */
-    createdTo?: string;
-    /** The page, from 1. Left out, the first. */
-    page?: number;
-    /** How many records a page holds, at most 250. Left out, 50 when `page` is sent and 250 when it is not. */
-    perPage?: number;
+  /** The record's token in the gateway. */
+  token?: string;
+  /** The merchant's own reference for them. */
+  reference?: string;
+  /** The first day, as `YYYY-MM-DD`. Given together with `createdTo`. */
+  createdFrom?: string;
+  /** The last day, as `YYYY-MM-DD`, at most six days after the first. */
+  createdTo?: string;
+  /** The page, from 1. Left out, the first. */
+  page?: number;
+  /** How many records a page holds, at most 250. Left out, 50 when `page` is sent and 250 when it is not. */
+  perPage?: number;
 }
 
 /**
@@ -582,9 +603,9 @@ export type RetrieveLinkPayments = Retrieve;
  * merchant's reference for them, or the ones kept between two days. A
  * customer's cards come with the one they pay with by default first.
  */
-export interface RetrieveSavedCards extends Omit<Retrieve, 'reference'> {
-    /** The merchant's reference for the customer the cards are kept for. */
-    customerReference?: string;
+export interface RetrieveSavedCards extends Omit<Retrieve, "reference"> {
+  /** The merchant's reference for the customer the cards are kept for. */
+  customerReference?: string;
 }
 
 /**
@@ -594,14 +615,14 @@ export interface RetrieveSavedCards extends Omit<Retrieve, 'reference'> {
  * is named by the token the gateway gives it from then on.
  */
 export interface CreateBankAccount {
-    /** The bank's id, as `retrieveBanks()` lists it, e.g. `enpara`. */
-    provider: string;
-    /** What the account is called in the panel and the listing. */
-    name: string;
-    /** The account's IBAN; spaces and small letters are fine. An IBAN is added once per team. */
-    iban: string;
-    /** Every credential the bank asks for, keyed the way `retrieveBanks()` lists them. */
-    settings: Record<string, string>;
+  /** The bank's id, as `retrieveBanks()` lists it, e.g. `enpara`. */
+  provider: string;
+  /** What the account is called in the panel and the listing. */
+  name: string;
+  /** The account's IBAN; spaces and small letters are fine. An IBAN is added once per team. */
+  iban: string;
+  /** Every credential the bank asks for, keyed the way `retrieveBanks()` lists them. */
+  settings: Record<string, string>;
 }
 
 /**
@@ -609,8 +630,8 @@ export interface CreateBankAccount {
  * gateway gave it.
  */
 export interface BankAccountMessage {
-    /** The account's token in the gateway. */
-    token: string;
+  /** The account's token in the gateway. */
+  token: string;
 }
 
 /**
@@ -622,9 +643,9 @@ export interface BankAccountMessage {
  * down with a `ValidationError`.
  */
 export interface UpdateBankAccount extends BankAccountMessage {
-    name?: string;
-    /** Only the credentials to replace. */
-    settings?: Record<string, string>;
+  name?: string;
+  /** Only the credentials to replace. */
+  settings?: Record<string, string>;
 }
 
 /**
@@ -639,8 +660,8 @@ export type DeleteBankAccount = BankAccountMessage;
  * finds nothing. Nothing is changed by asking.
  */
 export interface RetrieveBankAccounts {
-    /** The accounts' tokens, at most fifty; left out, every account. */
-    tokens?: string[];
+  /** The accounts' tokens, at most fifty; left out, every account. */
+  tokens?: string[];
 }
 
 /**
@@ -652,16 +673,16 @@ export interface RetrieveBankAccounts {
  * first, the accounts' movements woven together.
  */
 export interface RetrieveBankTransactions {
-    /** The accounts' tokens, one to fifty. */
-    bankAccountTokens: string[];
-    /** The first day, as `YYYY-MM-DD`. Given together with `createdTo`. */
-    createdFrom?: string;
-    /** The last day, as `YYYY-MM-DD`, at most six days after the first. */
-    createdTo?: string;
-    /** The page, from 1. Left out, the first. */
-    page?: number;
-    /** How many movements a page holds, at most 250. Left out, 50 when `page` is sent and 250 when it is not. */
-    perPage?: number;
+  /** The accounts' tokens, one to fifty. */
+  bankAccountTokens: string[];
+  /** The first day, as `YYYY-MM-DD`. Given together with `createdTo`. */
+  createdFrom?: string;
+  /** The last day, as `YYYY-MM-DD`, at most six days after the first. */
+  createdTo?: string;
+  /** The page, from 1. Left out, the first. */
+  page?: number;
+  /** How many movements a page holds, at most 250. Left out, 50 when `page` is sent and 250 when it is not. */
+  perPage?: number;
 }
 
 /**
@@ -670,26 +691,26 @@ export interface RetrieveBankTransactions {
  * lines come to.
  */
 export interface POSSaleItem {
-    /** At most 255 characters; the receipt prints the first 40. */
-    name: string;
-    /** 1 to 9999. */
-    quantity: number;
-    /** The price of one, tax included, as digits with the kurus behind a point: '50.00'. */
-    unitAmount: string;
-    /** The VAT inside the price, as a whole percentage: 0, 1, 10 or 20. */
-    taxRate: number;
-    /** What is taken off the line as a whole, less than the line comes to: '10.00'. Left out, nothing. */
-    discountAmount?: string;
+  /** At most 255 characters; the receipt prints the first 40. */
+  name: string;
+  /** 1 to 9999. */
+  quantity: number;
+  /** The price of one, tax included, as digits with the kurus behind a point: '50.00'. */
+  unitAmount: string;
+  /** The VAT inside the price, as a whole percentage: 0, 1, 10 or 20. */
+  taxRate: number;
+  /** What is taken off the line as a whole, less than the line comes to: '10.00'. Left out, nothing. */
+  discountAmount?: string;
 }
 
 /**
  * One part of a sale split between cash and cards.
  */
 export interface POSSalePayment {
-    /** `cash` or `card`; at most one cash part and one to five cards. */
-    type: Extract<POSPaymentType, 'cash' | 'card'>;
-    /** What this part pays, as digits with the kurus behind a point: '250.00'. */
-    amount: string;
+  /** `cash` or `card`; at most one cash part and one to five cards. */
+  type: Extract<POSPaymentType, "cash" | "card">;
+  /** What this part pays, as digits with the kurus behind a point: '250.00'. */
+  amount: string;
 }
 
 /**
@@ -708,18 +729,18 @@ export interface POSSalePayment {
  * to be cancelled with `cancelPOSSale()` first.
  */
 export interface CreatePOSSale {
-    /** The merchant's own reference for the sale: at most 64 of A–Z, a–z, 0–9, `.`, `_` and `-`. */
-    reference: string;
-    /** `cash`, `card`, or `split` into `payments`. */
-    paymentType: POSPaymentType;
-    /** What is sold; one line to a hundred. */
-    items: POSSaleItem[];
-    /** The POS device the sale goes to, as the panel's POS Cihazları lists it. Left out, the team's default device. */
-    posDeviceToken?: string;
-    /** Only the lira is taken. Left out, the lira. */
-    currency?: Extract<Currency, 'TRY'>;
-    /** The parts a `split` sale is paid in, two to six, adding up to the sale; passed over on the others. */
-    payments?: POSSalePayment[];
+  /** The merchant's own reference for the sale: at most 64 of A–Z, a–z, 0–9, `.`, `_` and `-`. */
+  reference: string;
+  /** `cash`, `card`, or `split` into `payments`. */
+  paymentType: POSPaymentType;
+  /** What is sold; one line to a hundred. */
+  items: POSSaleItem[];
+  /** The POS device the sale goes to, as the panel's POS Cihazları lists it. Left out, the team's default device. */
+  posDeviceToken?: string;
+  /** Only the lira is taken. Left out, the lira. */
+  currency?: Extract<Currency, "TRY">;
+  /** The parts a `split` sale is paid in, two to six, adding up to the sale; passed over on the others. */
+  payments?: POSSalePayment[];
 }
 
 /**
@@ -737,8 +758,8 @@ export type RetrievePOSSales = Retrieve;
  * says `failed`, call again.
  */
 export interface CancelPOSSale {
-    /** The sale's token in the gateway. */
-    token: string;
+  /** The sale's token in the gateway. */
+  token: string;
 }
 
 /**
@@ -750,16 +771,16 @@ export interface CancelPOSSale {
  * it by as `paymentProviderToken`.
  */
 export interface CreatePaymentProvider {
-    /** The provider's id, as `retrieveProviders()` lists it, e.g. `iyzico`. */
-    provider: string;
-    /** What the account is called in the panel and the listing. */
-    name: string;
-    /**
-     * The provider's settings, keyed the way `retrieveProviders()` lists
-     * them: every one twice, the test one behind a `test_` prefix. Only the
-     * ones for the environment the team works in have to be given.
-     */
-    settings?: Record<string, string>;
+  /** The provider's id, as `retrieveProviders()` lists it, e.g. `iyzico`. */
+  provider: string;
+  /** What the account is called in the panel and the listing. */
+  name: string;
+  /**
+   * The provider's settings, keyed the way `retrieveProviders()` lists
+   * them: every one twice, the test one behind a `test_` prefix. Only the
+   * ones for the environment the team works in have to be given.
+   */
+  settings?: Record<string, string>;
 }
 
 /**
@@ -767,8 +788,8 @@ export interface CreatePaymentProvider {
  * gateway gave it.
  */
 export interface PaymentProviderMessage {
-    /** The account's token in the gateway. */
-    token: string;
+  /** The account's token in the gateway. */
+  token: string;
 }
 
 /**
@@ -777,15 +798,15 @@ export interface PaymentProviderMessage {
  * default. Its provider does not change.
  */
 export interface UpdatePaymentProvider extends PaymentProviderMessage {
-    name?: string;
-    /** Only the settings to replace, keyed the way `retrieveProviders()` lists them. */
-    settings?: Record<string, string>;
-    /**
-     * `true` makes the account the default, the one before it giving way.
-     * An account is only ever made the default, never unmade: make another
-     * one the default instead. Left out, it stays as it is.
-     */
-    isDefault?: boolean;
+  name?: string;
+  /** Only the settings to replace, keyed the way `retrieveProviders()` lists them. */
+  settings?: Record<string, string>;
+  /**
+   * `true` makes the account the default, the one before it giving way.
+   * An account is only ever made the default, never unmade: make another
+   * one the default instead. Left out, it stays as it is.
+   */
+  isDefault?: boolean;
 }
 
 /**
@@ -800,8 +821,8 @@ export type DeletePaymentProvider = PaymentProviderMessage;
  * finds nothing.
  */
 export interface RetrievePaymentProviders {
-    /** The accounts' tokens, at most fifty; left out, every account. */
-    tokens?: string[];
+  /** The accounts' tokens, at most fifty; left out, every account. */
+  tokens?: string[];
 }
 
 /**
@@ -810,12 +831,12 @@ export interface RetrievePaymentProviders {
  * secret, as every webhook is.
  */
 export interface CreateWebhookEndpoint {
-    /** An http or https address reachable from the internet. An address is put down once per team. */
-    url: string;
-    /** The events posted to it, at least one; only those about a module the team uses. */
-    events: Known<WebhookEvent>[];
-    /** Whether webhooks go to it. Left out, they do. */
-    isActive?: boolean;
+  /** An http or https address reachable from the internet. An address is put down once per team. */
+  url: string;
+  /** The events posted to it, at least one; only those about a module the team uses. */
+  events: Known<WebhookEvent>[];
+  /** Whether webhooks go to it. Left out, they do. */
+  isActive?: boolean;
 }
 
 /**
@@ -823,8 +844,8 @@ export interface CreateWebhookEndpoint {
  * gateway gave it.
  */
 export interface WebhookEndpointMessage {
-    /** The address's token in the gateway. */
-    token: string;
+  /** The address's token in the gateway. */
+  token: string;
 }
 
 /**
@@ -832,10 +853,10 @@ export interface WebhookEndpointMessage {
  * replace every event there was.
  */
 export interface UpdateWebhookEndpoint extends WebhookEndpointMessage {
-    url?: string;
-    events?: Known<WebhookEvent>[];
-    /** `false` stops webhooks going to it without taking it away. */
-    isActive?: boolean;
+  url?: string;
+  events?: Known<WebhookEvent>[];
+  /** `false` stops webhooks going to it without taking it away. */
+  isActive?: boolean;
 }
 
 /**
@@ -848,18 +869,18 @@ export type DeleteWebhookEndpoint = WebhookEndpointMessage;
  * address of the team's when none is.
  */
 export interface RetrieveWebhookEndpoints {
-    /** The addresses' tokens, at most fifty; left out, every address. */
-    tokens?: string[];
+  /** The addresses' tokens, at most fifty; left out, every address. */
+  tokens?: string[];
 }
 
 /**
  * A change to a partner's team itself. Only what is sent is written.
  */
 export interface UpdateTeam {
-    /** What the team is called. */
-    name?: string;
-    /** The team's clock, as an IANA name, e.g. `Europe/Istanbul`; days asked about are read in it. */
-    timezone?: string;
+  /** What the team is called. */
+  name?: string;
+  /** The team's clock, as an IANA name, e.g. `Europe/Istanbul`; days asked about are read in it. */
+  timezone?: string;
 }
 
 /**
@@ -868,34 +889,34 @@ export interface UpdateTeam {
  * `logo` and `termsUrl` may be set to `null`, to take them away.
  */
 export interface UpdateCheckoutDesign {
-    /** The address `createLogo()` answered with; `null` takes the logo away. */
-    logo?: string | null;
-    /** `standard` or `card`. */
-    layout?: string;
-    /** Whether the summary and the form swap sides. */
-    isReversed?: boolean;
-    /** The summary's colour, as `#rrggbb`. */
-    summaryColor?: string;
-    /** The buttons' and links' colour, as `#rrggbb`. */
-    accentColor?: string;
-    /** `default`, or one of the gateway's fonts, e.g. `inter`, `roboto`, `open_sans`. */
-    font?: string;
-    /** The corners: `rounded`, `rectangular` or `pill`. */
-    formStyle?: string;
-    /** Whether the page takes a coupon code. */
-    takesCoupons?: boolean;
-    /** Whether the payer picks one of the team's shipping methods. */
-    offersShippingMethods?: boolean;
-    /** What the pay button says: `auto`, `pay`, `book`, `donate` or `subscribe`. */
-    submitType?: string;
-    /** How the ways of paying are shown: `list` or `tabs`. */
-    paymentMethodStyle?: string;
-    /** Whether the payer has to accept the terms; the address has to be sent with it or already kept. */
-    requiresTerms?: boolean;
-    /** The terms' http or https address; `null` takes it away. */
-    termsUrl?: string | null;
-    /** Whether the payer may be billed as a company. */
-    takesCompany?: boolean;
+  /** The address `createLogo()` answered with; `null` takes the logo away. */
+  logo?: string | null;
+  /** `standard` or `card`. */
+  layout?: string;
+  /** Whether the summary and the form swap sides. */
+  isReversed?: boolean;
+  /** The summary's colour, as `#rrggbb`. */
+  summaryColor?: string;
+  /** The buttons' and links' colour, as `#rrggbb`. */
+  accentColor?: string;
+  /** `default`, or one of the gateway's fonts, e.g. `inter`, `roboto`, `open_sans`. */
+  font?: string;
+  /** The corners: `rounded`, `rectangular` or `pill`. */
+  formStyle?: string;
+  /** Whether the page takes a coupon code. */
+  takesCoupons?: boolean;
+  /** Whether the payer picks one of the team's shipping methods. */
+  offersShippingMethods?: boolean;
+  /** What the pay button says: `auto`, `pay`, `book`, `donate` or `subscribe`. */
+  submitType?: string;
+  /** How the ways of paying are shown: `list` or `tabs`. */
+  paymentMethodStyle?: string;
+  /** Whether the payer has to accept the terms; the address has to be sent with it or already kept. */
+  requiresTerms?: boolean;
+  /** The terms' http or https address; `null` takes it away. */
+  termsUrl?: string | null;
+  /** Whether the payer may be billed as a company. */
+  takesCompany?: boolean;
 }
 
 /**
@@ -904,11 +925,11 @@ export interface UpdateCheckoutDesign {
  * pixels a side.
  */
 export interface CreateLogo {
-    /**
-     * The picture: its bytes, which are written as base64 on the way, or
-     * base64 text already, with or without a `data:image/png;base64,` head.
-     */
-    content: string | Uint8Array;
+  /**
+   * The picture: its bytes, which are written as base64 on the way, or
+   * base64 text already, with or without a `data:image/png;base64,` head.
+   */
+  content: string | Uint8Array;
 }
 
 /**
@@ -918,16 +939,16 @@ export interface CreateLogo {
  * `ValidationError` on `team`.
  */
 export interface CreateTeam {
-    /** What the team is called. */
-    name?: string;
-    /** The team's clock, as an IANA name, e.g. `Europe/Istanbul`. */
-    timezone?: string;
-    /**
-     * The modules it uses: `api`, `orders`, `subscription`,
-     * `payment_links`, `saved_cards`, `bank_transactions`, `pos`. The sandbox
-     * opens every module and leaves this unread.
-     */
-    modules?: string[];
+  /** What the team is called. */
+  name?: string;
+  /** The team's clock, as an IANA name, e.g. `Europe/Istanbul`. */
+  timezone?: string;
+  /**
+   * The modules it uses: `api`, `orders`, `subscription`,
+   * `payment_links`, `saved_cards`, `bank_transactions`, `pos`. The sandbox
+   * opens every module and leaves this unread.
+   */
+  modules?: string[];
 }
 
 /**
@@ -935,20 +956,20 @@ export interface CreateTeam {
  * every team it opened, a page at a time when one is asked for.
  */
 export interface RetrieveTeams {
-    /** The teams' slugs, the ten-digit numbers their gateway addresses carry; at most 250. */
-    slugs?: string[];
-    /** The page, from 1. Left out, the first. */
-    page?: number;
-    /** How many teams a page holds, at most 250. Left out, 50 when `page` is sent and 250 when it is not. */
-    perPage?: number;
+  /** The teams' slugs, the ten-digit numbers their gateway addresses carry; at most 250. */
+  slugs?: string[];
+  /** The page, from 1. Left out, the first. */
+  page?: number;
+  /** How many teams a page holds, at most 250. Left out, 50 when `page` is sent and 250 when it is not. */
+  perPage?: number;
 }
 
 /**
  * Something done to one of the partner's teams, named by its slug.
  */
 export interface TeamMessage {
-    /** The team's slug: the ten-digit number its gateway address carries. */
-    slug: string;
+  /** The team's slug: the ten-digit number its gateway address carries. */
+  slug: string;
 }
 
 /**
@@ -959,7 +980,7 @@ export interface TeamMessage {
  * module is open there.
  */
 export interface UpdateTeamModules extends TeamMessage {
-    modules: string[];
+  modules: string[];
 }
 
 /**

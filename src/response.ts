@@ -151,6 +151,7 @@ export class Address {
     declare readonly district: string | null;
     declare readonly province: string | null;
     declare readonly country: string | null;
+    declare readonly postalCode: string | null;
     declare readonly companyTitle: string | null;
     declare readonly taxNumber: string | null;
     declare readonly taxOffice: string | null;
@@ -169,6 +170,7 @@ export class Address {
             district: said(address.district),
             province: said(address.province),
             country: said(address.country),
+            postalCode: said(address.postal_code),
             companyTitle: said(address.company_title),
             taxNumber: said(address.tax_number),
             taxOffice: said(address.tax_office),

@@ -74,6 +74,7 @@ function address(address: Request.BillingAddress): Body {
         district: address.district,
         province: address.province,
         country: address.country,
+        postal_code: address.postalCode,
         company_title: address.companyTitle,
         tax_number: address.taxNumber,
         tax_office: address.taxOffice,
