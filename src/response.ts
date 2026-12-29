@@ -526,7 +526,8 @@ export class GiveBack extends Payment {
 /**
  * A word the gateway sent about something of the merchant's: an order
  * paid, a link paid, a subscription's state changed, a payment finished,
- * money given back, a POS sale completed, failed or cancelled. It goes to
+ * money given back, a POS sale completed, failed or given up on,
+ * money moved on a bank account. It goes to
  * the addresses the team set for the event under Webhook in the panel, as
  * plain JSON signed the way every answer is.
  *
@@ -534,8 +535,8 @@ export class GiveBack extends Payment {
  * and the payment beside it when money moved, and the payer's payment at
  * the link for a link — and nothing else; ask the gateway what became of it
  * (`retrieveOrders`, `retrievePaymentLinks`, `retrieveLinkPayments`,
- * `retrieveSubscriptions`, `retrievePayments`, `retrievePOSSales`, by its
- * token) and act on that. A word may arrive more than once; the id tells the copies apart.
+ * `retrieveSubscriptions`, `retrievePayments`, `retrievePOSSales`,
+ * `retrieveBankTransactions`, by its token) and act on that. A word may arrive more than once; the id tells the copies apart.
  */
 export class Webhook {
     /** The word's own token, the same on every delivery of it. */
@@ -554,6 +555,8 @@ export class Webhook {
     declare readonly transactionToken: string | null;
     /** The POS sale, for the `pos_sale.*` events. */
     declare readonly posSaleToken: string | null;
+    /** The bank movement, for the `bank_transaction.*` events. */
+    declare readonly bankTransactionToken: string | null;
 
     constructor(fields: Fields<Webhook>) {
         Object.assign(this, fields);
@@ -570,6 +573,7 @@ export class Webhook {
             subscriptionToken: said(optionalObject(body.subscription)?.token),
             transactionToken: said(optionalObject(body.transaction)?.token),
             posSaleToken: said(optionalObject(body.pos_sale)?.token),
+            bankTransactionToken: said(optionalObject(body.bank_transaction)?.token),
         });
     }
 }
@@ -1995,6 +1999,10 @@ export class POSSalePayment {
     declare readonly amount: string;
     /** The bank's approval code for a card part, once it is taken. */
     declare readonly authorizationCode: string | null;
+    /** The card's scheme for a card part, once it is taken; null when the device does not say. */
+    declare readonly scheme: Known<CardScheme> | null;
+    /** The card's last four digits, the same way. */
+    declare readonly lastFourDigit: string | null;
     /** When the part was taken; null until it is. */
     declare readonly paidAt: string | null;
     /** When a part taken was given back; null unless it was. */
@@ -2009,6 +2017,8 @@ export class POSSalePayment {
             type: string(payment.type),
             amount: string(payment.amount),
             authorizationCode: said(payment.authorization_code),
+            scheme: said(payment.scheme),
+            lastFourDigit: said(payment.last_four_digit),
             paidAt: said(payment.paid_at),
             cancelledAt: said(payment.cancelled_at),
         });
@@ -2050,7 +2060,7 @@ export class POSSaleItem {
  * Shopify POS, which carries its Shopify order instead.
  */
 export class POSSale {
-    /** The sale's token in the gateway; name it to ask after it or cancel it. */
+    /** The sale's token in the gateway; name it to ask after it or give up on it. */
     declare readonly token: string;
     /** The merchant's own reference for it; null for a Shopify POS sale. */
     declare readonly reference: string | null;
@@ -2071,6 +2081,10 @@ export class POSSale {
     declare readonly receiptNo: string | null;
     /** The bank's approval code, for a sale paid by card. */
     declare readonly authorizationCode: string | null;
+    /** The scheme of the card it was paid with; null until it is paid, or when the device does not say. */
+    declare readonly scheme: Known<CardScheme> | null;
+    /** The last four digits of that card, the same way. */
+    declare readonly lastFourDigit: string | null;
     /** What the device called the trouble, e.g. ERR_NO_PAPER, for a sale that stopped. */
     declare readonly errorCode: string | null;
     /** Why it stopped, written for a person. */
@@ -2101,6 +2115,8 @@ export class POSSale {
             posDevice: POSSaleDevice.fromBody(object(posSale.pos_device)),
             receiptNo: optionalString(posSale.receipt_no),
             authorizationCode: said(posSale.authorization_code),
+            scheme: said(posSale.scheme),
+            lastFourDigit: said(posSale.last_four_digit),
             errorCode: said(posSale.error_code),
             errorMessage: said(posSale.error_message),
             isTest: boolean(posSale.is_test),
@@ -2111,8 +2127,8 @@ export class POSSale {
 }
 
 /**
- * The answer about one POS sale: sent or cancelled. A device that turned
- * a cancel down is not raised: `result.successful` is false,
+ * The answer about one POS sale: sent or given up on. A device that turned
+ * that step down is not raised: `result.successful` is false,
  * `result.message` says why and the sale is as it was.
  */
 export class POSSaleDetails {

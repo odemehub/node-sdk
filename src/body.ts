@@ -385,6 +385,7 @@ export function deleteBankAccount(message: Request.DeleteBankAccount): Message {
 
 export function retrieveBankTransactions(message: Request.RetrieveBankTransactions): Message {
     return post('retrieve-bank-transactions', said({
+        token: message.token,
         bank_account_tokens: message.bankAccountTokens,
         created_from: message.createdFrom,
         created_to: message.createdTo,
@@ -427,8 +428,8 @@ export function retrievePOSSales(message: Request.RetrievePOSSales): Message {
     return retrieve('retrieve-pos-sales', message);
 }
 
-export function cancelPOSSale(message: Request.CancelPOSSale): Message {
-    return post(`cancel-pos-sale/${token(message.token)}`, { token: message.token });
+export function abandonPOSSale(message: Request.AbandonPOSSale): Message {
+    return post(`abandon-pos-sale/${token(message.token)}`, { token: message.token });
 }
 
 export function retrieveProviders(): Message {

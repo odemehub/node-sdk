@@ -241,8 +241,9 @@ export class Client extends SignedClient {
     }
 
     /**
-     * Movements on bank accounts, by the accounts' tokens, over seven days
-     * at most, a page at a time. They are read from what the gateway keeps,
+     * One bank movement by its token, as a `bank_transaction.*` webhook
+     * names it, or the movements on bank accounts, by the accounts' tokens,
+     * over seven days at most, a page at a time. They are read from what the gateway keeps,
      * which it reads from the bank within the hour.
      */
     async retrieveBankTransactions(bankTransactions: Request.RetrieveBankTransactions): Promise<Response.BankTransactionList> {
@@ -274,8 +275,8 @@ export class Client extends SignedClient {
      * it was. A split sale gives its cards back one call at a time; call
      * again while the sale is still `failed`.
      */
-    async cancelPOSSale(posSale: Request.CancelPOSSale): Promise<Response.POSSaleDetails> {
-        return Response.POSSaleDetails.fromBody(await this.send(body.cancelPOSSale(posSale)));
+    async abandonPOSSale(posSale: Request.AbandonPOSSale): Promise<Response.POSSaleDetails> {
+        return Response.POSSaleDetails.fromBody(await this.send(body.abandonPOSSale(posSale)));
     }
 
     /**

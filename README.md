@@ -396,9 +396,11 @@ for (const movement of movements.bankTransactions) {
 
 movements.pagination;                         // { page, perPage, total, lastPage }
 movements.pagination.hasMorePages();
+
+await client.retrieveBankTransactions({ token: movementToken });   // tek hareket
 ```
 
-Hareketler bankadan değil, geçidin sakladığı kayıttan okunur. Geçit her hesabı saatte bir (ve paneldeki **Şimdi Güncelle** ile) bankadan çeker; veri en çok bir saat geride olabilir. Hesap eklenince son 7 günün hareketleri çekilir. Tarihler çalışma alanının saat dilimindedir ve bankanın tarihine (`bookedAt`) bakar; liste eskiden yeniye, birden çok hesap verilirse hareketler bankanın tarihine göre iç içe sıralanır. Başka bir çalışma alanının ya da var olmayan bir hesabın token'ı hiçbir şey bulmaz (404 değil, boş liste). Banka hareketleri için webhook yoktur.
+Hareketler bankadan değil, geçidin sakladığı kayıttan okunur. Geçit her hesabı saatte bir (ve paneldeki **Şimdi Güncelle** ile) bankadan çeker; veri en çok bir saat geride olabilir. Hesap eklenince son 7 günün hareketleri çekilir. Tarihler çalışma alanının saat dilimindedir ve bankanın tarihine (`bookedAt`) bakar; liste eskiden yeniye, birden çok hesap verilirse hareketler bankanın tarihine göre iç içe sıralanır. Başka bir çalışma alanının ya da var olmayan bir hesabın token'ı hiçbir şey bulmaz (404 değil, boş liste). Yeni hareketi `bank_transaction.received` ve `bank_transaction.sent` [webhook'ları](#webhook) haber verir; bildirimdeki token `retrieveBankTransactions({ token })` ile sorulur (hesap ve gün verilmez).
 
 Banka hesabı (`Response.BankAccount`): `token`, `provider`, `name`, `iban`, `syncedAt`, `lastError`, `createdAt`. Hareket (`Response.BankTransaction`): `token`, `bankAccountToken`, `bookedAt`, `valueDate` (`YYYY-MM-DD` ya da `null`), `amount`, `currency`, `balanceAfter`, `description`, `senderDescription`, `counterpartyIban`, `counterpartyTaxNumber`.
 
@@ -431,30 +433,30 @@ await client.createPOSSale({
 });
 
 const [posSale] = (await client.retrievePOSSales({ token: sent.posSale.token })).posSales;
-posSale.status;                               // pending, processing, printed, completed, unprinted, failed, cancelled
+posSale.status;                               // pending, processing, printed, completed, unprinted, failed, abandoned, refunded
 posSale.receiptNo;                            // fiş numarası; basılana kadar null
 posSale.errorCode;                            // ör. ERR_NO_PAPER
-posSale.payments;                             // [{ type, amount, authorizationCode, paidAt, cancelledAt }]
+posSale.payments;                             // [{ type, amount, authorizationCode, scheme, lastFourDigit, paidAt, cancelledAt }]
 
 await client.retrievePOSSales({ reference: 'SAT-1001' });
 await client.retrievePOSSales({ createdFrom: '2026-12-01', createdTo: '2026-12-03', page: 1, perPage: 100 });
 
-const cancelled = await client.cancelPOSSale({ token: sent.posSale.token });
+const abandoned = await client.abandonPOSSale({ token: sent.posSale.token });
 cancelled.result.successful;                  // cihaz reddettiyse false, nedeni result.message
-cancelled.posSale.status;                     // parçalı satışta 'failed' kaldıkça yeniden çağırın; bitince 'cancelled'
+abandoned.posSale.status;                     // parçalı satışta 'failed' kaldıkça yeniden çağırın; bitince 'abandoned'
 ```
 
 `amount` gönderilmez: satışın tutarı kalemlerin toplamıdır (`quantity × unitAmount − discountAmount`). `unitAmount` KDV dahildir; `taxRate` zorunludur ve 0, 1, 10 ya da 20 olur; `discountAmount` kalemin tamamından düşülen indirimdir ve kalem tutarından az olmalıdır. Ad 255 karaktere kadar gönderilir, fişe ilk 40 karakteri basılır. Yalnız Türk lirası (`currency: 'TRY'`) kabul edilir. `payments` yalnız `split`'te gönderilir, diğerlerinde dikkate alınmaz. Gönderilmeyen isteğe bağlı alan gövdeye yazılmaz.
 
-Yanıt hemen döner; satış kuyruğa alınır ve cihaz kartı bir dakikaya kadar bekler. Sonucu `retrievePOSSales()` ya da `pos_sale.*` webhook'ları söyler. Durumlar: `pending` kuyrukta, `processing` cihazda, `printed` fiş basıldı ama Shopify siparişi henüz ödendi işaretlenmedi (yalnız Shopify POS), `completed` tamam, `unprinted` para alındı ama fiş basılmadı (aynı referansı yeniden gönderince basılır), `failed` hiçbir şey alınmadı ya da yarıda kaldı (yeniden gönderin ya da iptal edin), `cancelled` iptal.
+Yanıt hemen döner; satış kuyruğa alınır ve cihaz kartı bir dakikaya kadar bekler. Sonucu `retrievePOSSales()` ya da `pos_sale.*` webhook'ları söyler. Durumlar: `pending` kuyrukta, `processing` cihazda, `printed` fiş basıldı ama Shopify siparişi henüz ödendi işaretlenmedi (yalnız Shopify POS), `completed` tamam, `unprinted` para alındı ama fiş basılmadı (aynı referansı yeniden gönderince basılır), `failed` hiçbir şey alınmadı ya da yarıda kaldı (yeniden gönderin ya da vazgeçin), `abandoned` satıştan vazgeçildi, `refunded` tamamlandıktan sonra iade edildi.
 
-**Aynı referans iki kez çekmez.** Aynı `reference` yeniden gönderilirse: satış sürüyor ya da tamamlandıysa aynı satış olduğu gibi döner; cihazda yarıda kaldıysa (kâğıt bitti, parçalı satışın sıradaki kartı, `printed` ya da `unprinted`) aynı cihazda kaldığı yerden sürer ve gövde öncekiyle aynı olmalıdır (değilse `ValidationError`); geride hiçbir şey bırakmadan başarısız olduysa ya da iptal edildiyse aynı kayıt üzerinde yeni gövde ve cihazla baştan başlar. Cihazda yarım belge bırakan satışta `ValidationError` döner; önce `cancelPOSSale()` çağırın. Çalışma alanında cihaz yoksa, cihaz başka bir satışı bekliyorsa (`pos_sale.pos_device_token`) ya da parçalar toplamı tutmuyorsa da `ValidationError` döner.
+**Aynı referans iki kez çekmez.** Aynı `reference` yeniden gönderilirse: satış sürüyor ya da tamamlandıysa aynı satış olduğu gibi döner; cihazda yarıda kaldıysa (kâğıt bitti, parçalı satışın sıradaki kartı, `printed` ya da `unprinted`) aynı cihazda kaldığı yerden sürer ve gövde öncekiyle aynı olmalıdır (değilse `ValidationError`); geride hiçbir şey bırakmadan başarısız olduysa ya da satıştan vazgeçildiyse aynı kayıt üzerinde yeni gövde ve cihazla baştan başlar. Cihazda yarım belge bırakan satışta `ValidationError` döner; önce `abandonPOSSale()` çağırın. Çalışma alanında cihaz yoksa, cihaz başka bir satışı bekliyorsa (`pos_sale.pos_device_token`) ya da parçalar toplamı tutmuyorsa da `ValidationError` döner.
 
-`cancelPOSSale()` yalnız API'den gönderilmiş ve `failed` durumundaki satışı iptal eder; Shopify POS satışı Shopify POS'tan iptal edilir. Başka bir çalışma alanının satışı `NotFoundError` verir. Cihaz adımı reddederse hata fırlatılmaz: `result.successful` false, `result.message` nedenini söyler ve satış değişmez.
+`abandonPOSSale()` yalnız API'den gönderilmiş ve `failed` durumundaki satıştan vazgeçer; Shopify POS satışından Shopify POS'ta vazgeçilir. Başka bir çalışma alanının satışı `NotFoundError` verir. Cihaz adımı reddederse hata fırlatılmaz: `result.successful` false, `result.message` nedenini söyler ve satış değişmez.
 
 `retrievePOSSales()` diğer `retrieve-*` uçları gibi `token`, `reference` ya da `createdFrom` / `createdTo` ile sorulur, sayfalıdır ve eskiden yeniye döner (bkz. [Sorgulama](#sorgulama)). Shopify POS'ta cihazlarınızda kesilen satışlar da listelenir; onlarda `reference` `null`, `shopifyOrder` doludur.
 
-POS satışı (`Response.POSSale`): `token`, `reference`, `shopifyOrder` (`id`, `name` ya da `null`), `status`, `amount`, `currency`, `paymentType`, `payments` (`Response.POSSalePayment`: `type`, `amount`, `authorizationCode`, `paidAt`, `cancelledAt`), `items` (`Response.POSSaleItem`: `name`, `quantity`, `unitAmount`, `taxRate`, `discountAmount`), `posDevice` (`Response.POSSaleDevice`: `token`, `name`), `receiptNo`, `authorizationCode`, `errorCode`, `errorMessage`, `isTest`, `completedAt`, `createdAt`. `createPOSSale()` ve `cancelPOSSale()` `Response.POSSaleDetails` (`result`, `posSale`), `retrievePOSSales()` `Response.POSSaleList` (`result`, `createdFrom`, `createdTo`, `pagination`, `posSales`) döner.
+POS satışı (`Response.POSSale`): `token`, `reference`, `shopifyOrder` (`id`, `name` ya da `null`), `status`, `amount`, `currency`, `paymentType`, `payments` (`Response.POSSalePayment`: `type`, `amount`, `authorizationCode`, `scheme`, `lastFourDigit`, `paidAt`, `cancelledAt`), `items` (`Response.POSSaleItem`: `name`, `quantity`, `unitAmount`, `taxRate`, `discountAmount`), `posDevice` (`Response.POSSaleDevice`: `token`, `name`), `receiptNo`, `authorizationCode`, `scheme` (ödenen kartın şeması), `lastFourDigit` (son dört hanesi), `errorCode`, `errorMessage`, `isTest`, `completedAt`, `createdAt`. `createPOSSale()` ve `abandonPOSSale()` `Response.POSSaleDetails` (`result`, `posSale`), `retrievePOSSales()` `Response.POSSaleList` (`result`, `createdFrom`, `createdTo`, `pagination`, `posSales`) döner.
 
 ## İade ve iptal
 
@@ -513,7 +515,7 @@ Panelde **Ödeme Ayarları → Kur Çevirici** altında bir kural tanımladıysa
 
 ## Sorgulama
 
-Her kaynak tek bir `retrieve-*` ucuyla sorulur ve yanıt her zaman bir listedir (eskiden yeniye); eşleşen yoksa boş liste döner. Kayıt üç yoldan biriyle adlandırılır: `token`, sizdeki `reference` ya da açıldığı günler (`createdFrom` / `createdTo`). Aralık en çok 7 gündür ve çalışma alanının saat dilimindedir; hiçbiri verilmezse son 7 gün. Banka hesapları ve hareketleri bu kalıba uymaz: `retrieveBankAccounts()` token listesiyle (ya da boş) sorulur, `retrieveBankTransactions()` hesap token'larıyla, günlerle ve her zaman sayfa sayfa (bkz. [Banka hareketleri](#banka-hareketleri)).
+Her kaynak tek bir `retrieve-*` ucuyla sorulur ve yanıt her zaman bir listedir (eskiden yeniye); eşleşen yoksa boş liste döner. Kayıt üç yoldan biriyle adlandırılır: `token`, sizdeki `reference` ya da açıldığı günler (`createdFrom` / `createdTo`). Aralık en çok 7 gündür ve çalışma alanının saat dilimindedir; hiçbiri verilmezse son 7 gün. Banka hesapları ve hareketleri bu kalıba uymaz: `retrieveBankAccounts()` token listesiyle (ya da boş) sorulur, `retrieveBankTransactions()` hareketin kendi token'ıyla ya da hesap token'larıyla, günlerle ve her zaman sayfa sayfa (bkz. [Banka hareketleri](#banka-hareketleri)).
 
 ```ts
 // Yanıtı alınamayan bir ödemenin akıbeti: referanstaki bütün denemeler
@@ -561,7 +563,7 @@ Referans tekil olmadığından `reference` ile sorgu birden çok kayıt dönebil
 
 ## Webhook
 
-Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde, bir ödeme iade ya da iptal edildiğinde ve POS satışı tamamlandığında, başarısız olduğunda ya da iptal edildiğinde geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
+Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde, bir ödeme iade ya da iptal edildiğinde, POS satışı tamamlandığında, başarısız olduğunda ya da satıştan vazgeçildiğinde ve banka hesabına para girdiğinde ya da hesaptan çıktığında geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
 
 | Kaynak | Olaylar |
 | --- | --- |
@@ -569,9 +571,12 @@ Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştir
 | Ödeme linki | `payment_link.paid`, `payment_link.payment_refunded`, `payment_link.payment_cancelled` |
 | Abonelik | `subscription.active`, `subscription.past_due`, `subscription.cancelled`, `subscription.ended`, `subscription.completed`, `subscription.payment_refunded`, `subscription.payment_cancelled` |
 | API ödemesi | `transaction.successful`, `transaction.failed`, `transaction.expired`, `transaction.payment_refunded`, `transaction.payment_cancelled` |
-| POS satışı | `pos_sale.completed`, `pos_sale.failed`, `pos_sale.cancelled` |
+| POS satışı | `pos_sale.completed`, `pos_sale.failed`, `pos_sale.abandoned` |
+| Banka hareketi | `bank_transaction.received` (gelen para), `bank_transaction.sent` (giden para) |
 
 Sipariş, link ya da abonelikte alınan ödeme için `transaction.*` gelmez; o kaynağın kendi olayı gelir. `pos_sale.*` olayları **Fiziksel POS** modülüyle gelir; hem API'den gönderilen hem Shopify POS satışları için gönderilir. Yeniden gönderilip yine başarısız olan satış `pos_sale.failed`'ı yeniden gönderir; `pending`, `processing`, `printed` ve `unprinted` için bildirim gelmez. Gövdede `transaction` yoktur, yalnız satışın token'ı (`posSaleToken`) gelir.
+
+`bank_transaction.*` olayları **Banka Hareketleri** modülünü ister. Geçit hareketi bankadan okuduğunda gelir; her hesap saatte bir okunur. Hesap eklenirken okunan son 7 günün hareketleri için gelmez. Gövde yalnızca hareketin token'ını (`bankTransactionToken`) taşır; tutarı ve karşı tarafı `retrieveBankTransactions()` verir.
 
 **Webhook nihai sonuç değildir.** Gövde yalnızca kaynağın token'ını (para hareketi varsa yanında ödemenin token'ını, `payment_link.*` olaylarında link ödemesinin token'ını) taşır; `discount` gibi ayrıntılar gövdede yoktur. Kararı, token ile geçide sorduğunuz yanıta göre verin ve yanıtı kendi kaydınızla (referans, tutar, durum) karşılaştırın. Gövdeyi **ham** okuyun; `express.json()` gibi gövdeyi ayrıştırıp yeniden yazan bir ara katman imzayı bozar.
 
@@ -610,7 +615,10 @@ app.post('/odemehub/webhook', express.raw({ type: 'application/json' }), async (
         const [transaction] = (await client.retrievePayments({ token: webhook.transactionToken })).payments;
     } else if (webhook.posSaleToken !== null) {       // pos_sale.*
         const [posSale] = (await client.retrievePOSSales({ token: webhook.posSaleToken })).posSales;
-        posSale.status;                      // 'completed', 'failed', 'cancelled'
+        posSale.status;                      // 'completed', 'failed', 'abandoned'
+    } else if (webhook.bankTransactionToken !== null) {   // bank_transaction.*
+        const [movement] = (await client.retrieveBankTransactions({ token: webhook.bankTransactionToken })).bankTransactions;
+        movement.amount;                     // '22164.96' giren, '-40.00' çıkan
     }
 
     res.sendStatus(204);
@@ -721,7 +729,20 @@ Reddedilen ödeme, iade ya da kart saklama hata değildir; `result.successful` f
 
 ## İstek sınırları
 
-Sınırlar çalışma alanı başına ve dakikalıktır: bütün uçlar için toplam 300 istek; para hareket ettiren uçlar (`secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `cancel-pos-sale`) için ayrıca 60 istek. Banka hareketleri uçları yalnızca genel sınıra girer. Sınır aşılırsa `RateLimitError` fırlatılır; `retryAfter` saniye bekleyip yeniden deneyin.
+Sınırlar çalışma alanı başına ve dakikalıktır: bütün uçlar için toplam 300 istek; para hareket ettiren uçlar (`secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `abandon-pos-sale`) için ayrıca 60 istek. Banka hareketleri uçları yalnızca genel sınıra girer. Sınır aşılırsa `RateLimitError` fırlatılır; `retryAfter` saniye bekleyip yeniden deneyin.
+
+## 1.0.11'deki değişiklikler
+
+Kırıcı değişiklik (geçitteki adla birlikte):
+
+- **POS satışından vazgeçme:** `cancelPOSSale()` artık `abandonPOSSale()`, `Request.CancelPOSSale` artık `Request.AbandonPOSSale`; uç `abandon-pos-sale/{token}`. Eski uç geçitten kalktığı için önceki sürümlerdeki çağrı çalışmaz. Durum `cancelled` artık `abandoned`, olay `pos_sale.cancelled` artık `pos_sale.abandoned` (`WebhookEvent`).
+
+Eklenenler:
+
+- **Banka hareketi webhook olayları:** `bank_transaction.received` ve `bank_transaction.sent` (`WebhookEvent`); `Webhook` hareketin token'ını `bankTransactionToken` ile verir.
+- **Tek hareket sorgusu:** `retrieveBankTransactions({ token })`; `bankAccountTokens` bu yüzden artık isteğe bağlı. Token'la sorulan yanıtta `createdFrom` ve `createdTo` `null`.
+- **POS satışında kart:** `Response.POSSale` ve `Response.POSSalePayment`'a `scheme` (`CardScheme`) ve `lastFourDigit`; cihaz bildirmezse boş.
+- **`refunded` durumu:** tamamlanmış ve sonradan iade edilmiş POS satışı.
 
 ## 1.0.10'daki değişiklikler
 

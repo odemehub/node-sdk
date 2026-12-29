@@ -665,7 +665,9 @@ export interface RetrieveBankAccounts {
 }
 
 /**
- * The movements on one or more bank accounts, named by their tokens,
+ * One movement, named by its own `token` alone as a `bank_transaction.*`
+ * webhook names it, or the movements on one or more bank accounts, named
+ * by their tokens,
  * booked between two days as `YYYY-MM-DD` in the team's own time, both
  * ends counted and at most seven days apart; the last seven days when none
  * are given. The days are the bank's: the day it booked the movement, not
@@ -673,8 +675,10 @@ export interface RetrieveBankAccounts {
  * first, the accounts' movements woven together.
  */
 export interface RetrieveBankTransactions {
-  /** The accounts' tokens, one to fifty. */
-  bankAccountTokens: string[];
+  /** The movement's own token. Given alone, without accounts or days. */
+  token?: string;
+  /** The accounts' tokens, one to fifty; left out only when `token` is given. */
+  bankAccountTokens?: string[];
   /** The first day, as `YYYY-MM-DD`. Given together with `createdTo`. */
   createdFrom?: string;
   /** The last day, as `YYYY-MM-DD`, at most six days after the first. */
@@ -724,9 +728,9 @@ export interface POSSalePayment {
  * customer twice. Sent again while its sale runs or after it went through,
  * the same sale comes back as it is; a sale that stopped partway on its
  * device is carried on there, and the body must say the same as before; a
- * sale that failed leaving nothing behind, or was cancelled, starts over
+ * sale that failed leaving nothing behind, or was given up on, starts over
  * with what is sent now. One that left a half document on the device has
- * to be cancelled with `cancelPOSSale()` first.
+ * to be given up on with `abandonPOSSale()` first.
  */
 export interface CreatePOSSale {
   /** The merchant's own reference for the sale: at most 64 of A–Z, a–z, 0–9, `.`, `_` and `-`. */
@@ -757,7 +761,7 @@ export type RetrievePOSSales = Retrieve;
  * sale gives its cards back one call at a time: while the answer still
  * says `failed`, call again.
  */
-export interface CancelPOSSale {
+export interface AbandonPOSSale {
   /** The sale's token in the gateway. */
   token: string;
 }
